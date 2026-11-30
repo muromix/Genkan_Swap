@@ -140,6 +140,11 @@ export async function checkOnDeviceCapability() {
  * Firebase AI Logic 経由で端末内だけで推論します。できなければ例外を投げ、クラウドは使いません。
  * window.LanguageModel がない環境では、SDK は ONLY_ON_DEVICE でもクラウドを呼びます。
  * そのため (1) 事前確認 (2) 届かない送信先の指定 (3) 実行場所の確認 の 3 つで防ぎます。
+ *
+ * The model sometimes returns an unknown error (seen with Gemini Nano 4). If a call fails, the same prompt
+ * is tried once more on the device, with the same three safeguards. A second error is a failed detection.
+ * モデルは、原因不明のエラーを返すことがあります（Gemini Nano 4 で確認）。呼び出しが失敗したら、
+ * 同じ 3 つの方法で守りながら、同じ文を端末内で 1 回だけやり直します。2 回目も失敗したら、検出の失敗です。
  */
 async function generateOnDevice(prompt, { onDownloadProgress, responseConstraint } = {}) {
   if (typeof globalThis.LanguageModel?.availability !== 'function') {
@@ -167,11 +172,25 @@ async function generateOnDevice(prompt, { onDownloadProgress, responseConstraint
     throw new Error(`On-device model is not available (status: ${status}).`);
   }
 
-  const result = await model.generateContent(prompt);
+  let result;
+  try {
+    result = await model.generateContent(prompt);
+  } catch (err) {
+    // The message may contain input text, so only the kind of error is logged
+    // エラーの文には入力の一部が入ることがあるため、種類だけを記録する
+    console.warn(`[Airlock] On-device call failed, trying once more: ${err?.name}`);
+    if (!(await checkOnDeviceCapability()).available) throw err;
+    result = await model.generateContent(prompt);
+  }
   if (result.response.inferenceSource !== 'on_device') {
     throw new Error('Inference did not run on-device.');
   }
   return result.response.text();
+}
+
+/** The model answered, but the answer does not have the expected form. / モデルの返事の形が正しくない */
+class UnexpectedAnswerError extends Error {
+  name = 'UnexpectedAnswerError';
 }
 
 /**
@@ -242,6 +261,14 @@ const RECHECK_PASS = {
     'any name of a person (PERSON) or organization (COMPANY) that is STILL visible in the message. IDs in brackets, such as [PERSON_1], are already hidden: never return them. Do not return job titles, departments, family words, or greetings.'
 };
 
+// Names that are easy to miss get their own pass (English only: text without Japanese characters)
+// 見落としやすい名前だけを探す（日本語を含まない文章だけ）
+const EASY_TO_MISS_PASS = {
+  types: ['PERSON', 'COMPANY'],
+  target:
+    'EVERY name of a person (PERSON) or organization (COMPANY) that is easy to miss. Check one line at a time. Include names written only in lowercase, names used only once, and names in a chat, a story, a code comment, or a list. Return each name separately. Do not return job titles, departments, product names, places, or ordinary words.'
+};
+
 // Stop looking again after this many rounds. If the last round still found something new,
 // detection is not complete.
 // 探し直す回数の上限。最後の回でも新しい値が見つかったら、検出未完了として扱う。
@@ -288,7 +315,7 @@ function parseLabels(text, candidates) {
   }
   const answers = candidates.map((_, index) => labels?.[`c${index + 1}`]);
   if (!answers.every((answer) => LABELS.includes(answer))) {
-    throw new Error('Unexpected label output from the on-device model.');
+    throw new UnexpectedAnswerError('Unexpected label output from the on-device model.');
   }
   return candidates
     .map((original, index) => ({ original, type: answers[index] }))
@@ -357,18 +384,20 @@ function parseDetectedEntities(text) {
     Array.isArray(entities) &&
     entities.every((item) => typeof item?.original === 'string' && item.original.trim() !== '');
   if (!isValid) {
-    throw new Error('Unexpected detection output from the on-device model.');
+    throw new UnexpectedAnswerError('Unexpected detection output from the on-device model.');
   }
   return entities;
 }
 
 /**
  * Step 1: Detect sensitive values on-device only and mask them (never falls back to the cloud).
- * Three passes find values (plus two in Japanese for text with Japanese characters), the masked text
+ * Three passes find values (plus two in Japanese for text with Japanese characters, or one for names that
+ * are easy to miss for other text), the masked text
  * is rechecked until nothing new is found, and then each remaining capitalized word is labeled. All results are combined. If any call fails, or the last
  * recheck still found something new, detectionOk is false and values may remain.
  * Step 1: 端末内だけで個人情報を検出して伏せます（クラウドには切り替えません）。
- * 3 つの観点で探し（日本語を含むときは、日本語の指示でも 2 回）、伏せた文面を新しい値が
+ * 3 つの観点で探し（日本語を含むときは、日本語の指示でも 2 回。含まないときは、見落としやすい名前も
+ * 1 回）、伏せた文面を新しい値が
  * 見つからなくなるまで調べ、残った言葉を 1 つずつ判定します。
  * すべての結果を合わせます。1 回でも失敗するか、最後の再検査でも新しい値が見つかったら detectionOk は
  * false で、値が残っている可能性があります。
@@ -385,8 +414,18 @@ export async function runAirlockMasking(rawText, { onDownloadProgress } = {}) {
   let failed = 0;
 
   const askModel = async (name, prompt, responseConstraint, parse) => {
+    const ask = async () => parse(await generateOnDevice(prompt, { onDownloadProgress, responseConstraint }));
     try {
-      const found = parse(await generateOnDevice(prompt, { onDownloadProgress, responseConstraint }));
+      let found;
+      try {
+        found = await ask();
+      } catch (err) {
+        // Ask once more only when the answer has the wrong form. A second wrong answer is a failed detection
+        // 返事の形が正しくないときだけ、1 回だけ聞き直す。2 回目も正しくなければ、検出の失敗
+        if (!(err instanceof UnexpectedAnswerError)) throw err;
+        console.warn(`[Airlock] On-device answer has the wrong form, asking once more (${name})`);
+        found = await ask();
+      }
       succeeded += 1;
       return found;
     } catch (err) {
@@ -407,7 +446,7 @@ export async function runAirlockMasking(rawText, { onDownloadProgress } = {}) {
   };
   const maskNow = () => applyMask(readable, createMaskPlan(readable, aiEntities).spans);
 
-  const passes = HAS_JAPANESE.test(readable) ? [...DETECTION_PASSES, ...JAPANESE_PASSES] : DETECTION_PASSES;
+  const passes = HAS_JAPANESE.test(readable) ? [...DETECTION_PASSES, ...JAPANESE_PASSES] : [...DETECTION_PASSES, EASY_TO_MISS_PASS];
   for (const pass of passes) aiEntities.push(...(await detect(pass, readable)));
 
   let masked = maskNow();

@@ -57,6 +57,15 @@ test('dates, deadlines, and ordinary words stay visible', () => {
   }
 });
 
+test('parts of a name written only in lowercase are masked, but ordinary words are not', () => {
+  const person = (original) => [{ original, type: 'PERSON' }];
+  assert.equal(mask('ines quill: done. thanks ines, see you', person('ines quill')).redactedText, '[PERSON_1]: done. thanks [PERSON_1], see you');
+  // Ordinary words, words inside other words, and names with capital letters work as before
+  assert.equal(mask('mark quill: please mark the box', person('mark quill')).redactedText, '[PERSON_1]: please mark the box');
+  assert.equal(mask('ines quill: check the quillwork', person('ines quill')).redactedText, '[PERSON_1]: check the quillwork');
+  assert.equal(mask('project manager: the project is late', person('project manager')).redactedText.includes('the project is late'), true);
+});
+
 test('width and spacing differences are still located', () => {
   assert.equal(mask('宛先: 佐藤健二様', [{ original: '佐藤 健二', type: 'PERSON' }]).redactedText, '宛先: [PERSON_1]様');
   assert.equal(mask('担当 ｻﾄｳｹﾞﾝ です', [{ original: 'サトウゲン', type: 'PERSON' }]).redactedText, '担当 [PERSON_1] です');

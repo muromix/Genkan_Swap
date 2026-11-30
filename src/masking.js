@@ -551,6 +551,7 @@ export function findContextNames(text) {
 function locateNameParts(text, fullName, normalizedText) {
   const name = bareName(fullName);
   const tokens = name.split(/[\s,.・]+/u).filter(Boolean);
+  const isLowerName = tokens.length <= 3 && /^[a-z'’\s.-]+$/.test(name) && !isJobTitle(name);
 
   if (tokens.length > 1) {
     return tokens.flatMap((token) => {
@@ -558,6 +559,12 @@ function locateNameParts(text, fullName, normalizedText) {
         // locateAll skips ordinary words, so a name like Grace does not mask the word "grace"
         // locateAll が普通の単語を除くため、Grace という名前で普通の単語 grace を伏せない
         return locateAll(text, token, normalizedText);
+      }
+      // "ines quill" written only in lowercase: also look for "ines" alone, unless it is an ordinary word
+      // 小文字だけの "ines quill" では、普通の単語を除き、"ines" だけの場所も探す
+      if (isLowerName && /^[a-z][a-z'’-]{2,}$/.test(token)) {
+        const ordinary = WORD_NAMES.has(token) || NOT_CANDIDATES.has(token) || GENERIC_WORDS.has(token);
+        return ordinary ? [] : locateAll(text, token, normalizedText);
       }
       const isCjk = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー]{2,}$/u.test(token);
       return isCjk ? locateAll(text, token, normalizedText) : [];

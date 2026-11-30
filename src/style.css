@@ -374,6 +374,27 @@ button {
   flex-shrink: 0;
 }
 
+.nano-help {
+  margin-top: 12px;
+  color: #cbd5e1;
+  font-size: 0.86rem;
+}
+
+.nano-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.nano-help ol {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+.hero-strip .nano-help p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
 .prompt-details {
   margin-top: 12px;
 }
