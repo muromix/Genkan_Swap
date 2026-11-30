@@ -2,9 +2,42 @@
 
 **One reviewed entrance between your business system and cloud AI.** Built with **Firebase AI Logic** (`firebase/ai`) and **Firebase App Check** for `#BuildHybridAI 2026`.
 
+**Watch the demo (2:46):** https://youtu.be/xhJp3Gkl-Rs
+
 **Try the demo:** https://genkan-swap.web.app (desktop Chrome with Gemini Nano; use only the fictional demo records). See [how to turn on Gemini Nano 4](#turn-on-gemini-nano-4).
 
-**For teams that need a person to approve data before it goes to cloud AI.** `genkan()` puts that step into one function. No option skips it.
+**For teams that need a person to approve data before it goes to cloud AI.** `genkan()` puts that step into one function for support, meetings, invoices, and other text or JSON tasks. No option skips it.
+
+| 1. A person reviews the exact prompt | 2. Real values are restored on the device |
+|---|---|
+| ![Review screen: a local lookup table next to the exact masked prompt that will be sent](docs/review.png) | ![Result: the cloud reply has only IDs, and the restored reply has the real names](docs/result.png) |
+
+*Fictional data, recorded on the hosted app with the Gemini Nano 4 setting. A script checked the prompt and pressed Send. Normally, a person does this.*
+
+## For judges: requirements and where to check them
+
+| Hackathon requirement | What this project does, and where to check |
+|---|---|
+| **Generative AI app built with Firebase AI Logic** | All AI inference uses `firebase/ai`. It is **imported and called at runtime**, both [on the device](src/ai-pipeline.js#L149) and [in the cloud](src/cloud.js#L14). The Prompt API is used directly only to check whether the model is available |
+| **Platform: Web (Chrome) with Gemini Nano 4 through Firebase AI Logic** | [`generateOnDevice()`](src/ai-pipeline.js#L149) uses `InferenceMode.ONLY_ON_DEVICE`. We [turned on](#turn-on-gemini-nano-4) **Gemma 4 for Built-in AI**, as the hackathon FAQ says, to [score the app](#third-test-this-app-version-5-with-gemini-nano-4) and record the demo. Chrome chooses the model. Its records after scoring and recording showed only `prompt_api_gemma4` for the Prompt API |
+| **Hybrid inference** | Detection runs only on the device. Open-ended tasks run in the cloud with [`InferenceMode.ONLY_IN_CLOUD`](src/cloud.js#L14), but only after a person approves the prompt |
+| **Firebase App Check** | [`initializeAppCheck()`](src/ai-pipeline.js#L87). The hosted app uses reCAPTCHA Enterprise |
+| **Demo video** | [Public on YouTube](https://youtu.be/xhJp3Gkl-Rs): 2:46, in English with English captions. It shows the hosted app running in Chrome |
+| **Working project, free to test** | https://genkan-swap.web.app (no login). Use only the fictional demo records. To run the code, see [Set up](#set-up) |
+| **Source code, assets, and instructions** | All of them are in this repository. Add your own Firebase settings to run the code. No API keys or tokens are included |
+| **New project** | We built all of our own app code during the submission period and did not reuse our older code. It uses the open-source `firebase` package and Vite |
+| **English and open source** | The app, this README, and the main instructions are in English (the app also has Japanese). [MIT License](LICENSE) |
+
+**Judging criteria**
+
+| Criterion | What to look at |
+|---|---|
+| **Technological Implementation** | Several on-device Gemini Nano passes, local rules, rechecks, and one on-device retry after a failed call. [Three safeguards](#finding-personal-data) stop on-device calls from falling back to the cloud. Run the tests with `npm test` |
+| **Design** | One flow from a business record to a restored result. People can mask or unmask text before sending. Send stays off after changes or when values need checking. [Review](#review) |
+| **Potential Impact** | It is for teams that need a person to approve data before it goes to cloud AI. One function handles the customer inquiry, meeting notes, and invoice email demos. It handles only text and JSON. [Known limits](#known-limits) |
+| **Quality of the Idea** | It splits the work by **what may leave the device**, not only by speed or whether the device is online. The cloud works with IDs, and the device restores the real values. We also report [the weak results](#measured-results) |
+
+## What it does
 
 *Genkan* (玄関) is the entrance of a Japanese home, where you take off your shoes before going inside. Here, personal data is swapped for IDs before a request goes out, and swapped back when the reply comes in.
 
@@ -171,7 +204,7 @@ We also tried 11 short fictional examples, three times each. They included text 
 - **The reply check cannot find** a real value guessed without an ID, or two valid IDs that were swapped. A missing ID is not treated as an error, because many tasks do not use every ID.
 - **Masking does not guarantee anonymity.** The remaining details may still identify someone. Do not use it for content that is sensitive by itself, such as medical history. It also does not suit tasks that need the real values.
 - **It handles only text and JSON data**, not images, PDFs, or audio.
-- **Performance will vary** with the device, Chrome version, and Nano version. We measured it on one computer. With Gemini Nano 4, one of our scored tries took 90 seconds. We did not measure how many values version 5 misses with `v3Nano`.
+- **Performance will vary** with the device, Chrome version, and Nano version. We measured it on one computer. With Gemini Nano 4, the slowest scored tries took about 90 seconds. We did not measure how many values version 5 misses with `v3Nano`.
 
 ## Security and privacy
 
