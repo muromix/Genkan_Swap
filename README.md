@@ -117,6 +117,13 @@ node cli/genkan.mjs "What you want" --file data.json   # use this in Windows Pow
 
 ## Measured results
 
+**The score for this app is 27 of 975 (2.8%).** The 7 of 975 (0.7%) in the second test is for an earlier version. Both tests happen to have 975 values in total, but they used different records, models, and app versions. **Do not compare the rates.**
+
+| | Values left fully visible | Version | Model | Records | Tries |
+|---|---|---|---|---|---|
+| **Third test: this app** | **27 of 975 (2.8%)** | **5** | Gemini Nano 4 setting | 40 new records | 120 |
+| Second test: earlier version | 7 of 975 (0.7%) | 2 | `v3Nano` | 40 other records | 119 (one was left out) |
+
 All results below cover detection only, **before the human review**. All test records are fictional and were written by AI. They were run on real Gemini Nano, on one computer (Chrome 158, RTX 5060 Ti). They are not real business data. "Text masked by mistake" counts selected phrases that should have stayed visible. Some expected values may include ordinary words next to a name, so the "partly visible" counts are upper limits.
 
 **Gemini Nano versions:** The app does not choose the Nano version; Chrome does. The [hackathon FAQ](https://firebasehybridaihackathon.devpost.com/details/faqs) says to turn on **Gemma 4 for Built-in AI** to use Gemini Nano 4 in Chrome. The third test used this setting. Chrome called the model `Optimization Guide On-Device Gemma4 Model` (2026.11.3.1140). The first and second tests did not use this setting. On our test computer, Chrome used a model labeled `v3Nano`.
@@ -146,7 +153,7 @@ All results below cover detection only, **before the human review**. All test re
 - No records or tries were left out, and no cloud AI calls were made.
 - **Do not compare these rates with the first two tests.** The records, model, and app version are different.
 
-### Second test: version 1 and version 2 (v3Nano)
+### Second test: earlier versions 1 and 2, not this app (v3Nano)
 
 **Versions 1 and 2 are earlier versions.** After the first test (below), we opened its 30 messages, used them for tuning, and built version 2. We then compared both versions **once** on 40 new records written by Gemini (24 text and 16 JSON), with three tries each.
 
@@ -179,7 +186,7 @@ All results below cover detection only, **before the human review**. All test re
 - No records were left out because of their format, and no cloud AI calls were made. We did not change the detection or masking code of version 2 after scoring it. Later versions changed this code. We made one small change to the reply check, which was not part of this test.
 - **Tuning results are not a measure of accuracy.** On the tuning messages, the final version 2 code left 0 of 960 values fully visible in English and 0 of 396 in Japanese. The scored results were worse.
 
-### First test: version 1 only (v3Nano)
+### First test: earlier version 1, not this app (v3Nano)
 
 We wrote the scoring script before the final round of tuning, then froze version 1 and scored it once. The 30 short text messages were written by AI: 10 by Claude, which also wrote this code, and 20 by Gemini. They were not used for tuning or run on Gemini Nano before scoring, and the Gemini messages were not opened before then. Each message was tested three times. JSON was not scored.
 
