@@ -50,6 +50,7 @@ const port = Number(params.get('port'));
 const secret = params.get('secret') ?? '';
 
 let gone = false;
+let watch;
 async function call(name, body) {
   return fetch(`http://127.0.0.1:${port}/${name}`, {
     method: 'POST',
@@ -70,19 +71,26 @@ async function checkAlive() {
   } catch {
     gone = true;
   }
-  if (gone) document.querySelector('dialog.review-dialog')?.close();
+  if (!gone) return;
+  clearInterval(watch);
+  document.querySelector('dialog.review-dialog')?.close();
+  // Still waiting for the download button / ダウンロードのボタンを待っている間に止まったとき
+  if (!startButton.classList.contains('hidden')) {
+    startButton.classList.add('hidden');
+    showText('gone');
+  }
 }
 
 async function run(job) {
+  if (gone) return showText('gone');
   startButton.classList.add('hidden');
-  const watch = setInterval(checkAlive, 1000);
   let result;
   try {
     result = await genkan(job.data, job.request, {
       ...job.options,
       onStatus: (step) => {
-        // Throwing here stops genkan() before it sends / ここで止めると、genkan() は送信しない
-        if (gone && step === 'sending') throw new Error('The command has stopped.');
+        // Throwing here stops genkan() before it sends or retries / ここで止めると、genkan() は送信もやり直しもしない
+        if (gone && ['sending', 'retrying'].includes(step)) throw new Error('The command has stopped.');
         show(() => t(`step_${step}`));
       },
       onDownloadProgress: (loaded) => show(() => `${t('step_downloading')} ${Math.round(loaded * 100)}%`)
@@ -114,9 +122,11 @@ async function bootstrap() {
   } catch {
     return showText('invalid');
   }
+  watch = setInterval(checkAlive, 1000);
 
   // Chrome starts a model download only after a person clicks / ダウンロードは、人が押した後だけ始められる
   const { status: nano } = await checkOnDeviceCapability();
+  if (gone) return showText('gone');
   if (!['downloadable', 'downloading'].includes(nano)) return run(job);
   startButton.classList.remove('hidden');
   startButton.addEventListener('click', () => run(job), { once: true });

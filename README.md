@@ -26,20 +26,20 @@ Many teams cannot use cloud AI because their everyday records contain personal d
 
 ### Finding personal data
 
-- **Gemini Nano** (`InferenceMode.ONLY_ON_DEVICE`) looks for people, for organizations, and for addresses, IDs, and bank details, in three separate passes. It then rechecks the masked text until it finds nothing new, up to four times. Finally, it labels each capitalized word that is still visible as a person, a company, or something else. This last step mainly helps with English.
-- **Local rules** find emails, phone numbers, URLs, amounts, bank and card numbers, birth dates, API keys, passwords, and other structured values. They also cover some disguised contacts, such as `name [at] example [dot] com` and phone numbers written as words. Other dates are not targeted, so deadlines can stay visible.
+- **Gemini Nano** (`InferenceMode.ONLY_ON_DEVICE`) looks for people, for organizations, and for addresses, IDs, and bank details, in three separate passes. Text with Japanese characters also gets two passes with Japanese instructions, for people and organizations. Nano then rechecks the masked text until it finds nothing new, up to four times. Finally, it labels each capitalized word that is still visible as a person, a company, or something else. This last step mainly helps with English.
+- **Local rules** find emails, phone numbers, URLs, amounts, bank and card numbers, birth dates, API keys, passwords, and other structured values. They also cover Japanese addresses from a prefecture, city, ward, or county name to the block number, values after some field names, and some disguised contacts, such as `name [at] example [dot] com` and phone numbers written as words. Zero-width and other invisible characters are ignored when searching for values, and are masked together with the value around them. Other dates are not targeted, so deadlines can stay visible.
 - **If detection does not finish** (an error, an unexpected answer, new values in the last recheck, or no Gemini Nano), the review shows a warning. Sending stays off until the person confirms that they checked the prompt. If the app cannot find a reported value in the text, or Gemini Nano reports that a JSON field name may be personal data, the person must check that too.
-- **Detection never falls back to the cloud.** In `@firebase/ai` 2.16.0, if `window.LanguageModel` is missing, the SDK calls the cloud *even with* `ONLY_ON_DEVICE`. We reproduced this in Chrome with network requests blocked. So for on-device calls, the app checks that the model is available first, points any cloud request to an address that cannot resolve (`.invalid`), and confirms that the answer came from the device.
+- **On-device detection is kept from falling back to the cloud.** In `@firebase/ai` 2.16.0, if `window.LanguageModel` is missing, the SDK calls the cloud *even with* `ONLY_ON_DEVICE`. We reproduced this in Chrome with network requests blocked. So for on-device calls, the app checks that the model is available first, points any cloud request to an address that cannot resolve (`.invalid`), and confirms that the answer came from the device.
 
 ### Review
 
 - The screen shows the full prompt, including the fixed instructions. **That exact text is sent.** You can mask more text or unmask values before sending.
-- Clicks made by page scripts cannot send the prompt: the Send button accepts only real user input. Cancel has the initial focus, so pressing Enter by accident does not send.
+- The buttons that mask, unmask, mark a value as checked, and send, and the confirmation checkbox, ignore clicks made by page scripts. Cancel has the initial focus, so pressing Enter by accident does not send. After any change, Send stays off for one second.
 - The screen, including the lookup table, is removed from the page when it closes. The app does not save records, prompts, replies, or lookup tables.
 
 ### JSON
 
-Field names, order, and structure do not change; only text and number values can be masked. A masked number is sent as text. Field names give Gemini Nano extra context. Field names cannot be masked, so if one matches a rule for personal data or contains a value masked elsewhere, the request is blocked.
+Field names, order, and structure do not change; only text and number values can be masked. A masked number is sent as text. Field names give Gemini Nano extra context. Field names cannot be masked. If one matches a rule for personal data or contains a value masked elsewhere, in any form that was masked (such as a first name alone), the request is blocked. The names of empty fields are checked too.
 
 ## API
 
@@ -54,7 +54,7 @@ const result = await genkan(ticket, 'Draft a reply to the customer.', {
 });
 ```
 
-All options are optional. Only one request can run at a time, so process several records one by one; each one has its own review and lookup table. Invalid data or options throw a `TypeError` before detection starts.
+All options are optional. If a field name contains dots, use the full name in `fields`: `customer.company` matches both a `company` field inside `customer` and a field named `customer.company`. Only one request can run at a time, so process several records one by one; each one has its own review and lookup table. Invalid data or options throw a `TypeError` before detection starts.
 
 | `status` | Meaning | Sent? |
 |---|---|---|
@@ -66,11 +66,11 @@ All options are optional. Only one request can run at a time, so process several
 
 Types: `PERSON`, `COMPANY`, `EMAIL`, `PHONE`, `URL`, `ADDRESS`, `BANK`, `CARD`, `AMOUNT`, `DATE` (birth dates), and `ID`.
 
-**Checking suspicious messages:** The invoice demo uses `keepMasked` for contacts, bank accounts, and card numbers, because they may belong to a scammer. The type found by AI can be wrong, so the app also checks each value itself before restoring it. Official reporting sites come from a fixed list, never from AI.
+**Checking suspicious messages:** The invoice demo uses `keepMasked` for contacts, URLs, bank accounts, and card numbers, because they may belong to a scammer. The type found by AI can be wrong, so the app also checks each value itself before restoring it. If any part of a value was found as a `keepMasked` type, or the same value has that type somewhere else, it is not restored. Official reporting sites come from a fixed list, never from AI.
 
 ## Command line (development only)
 
-The [CLI](cli/README.md) uses the same `genkan()` function and review screen in Chrome. It runs on your computer with the development server, and is not part of the hosted app. Automated tests run the complete CLI and review flow in real Chrome, with a simulated on-device model and cloud. One fictional invoice email also worked from start to finish with real Gemini Nano and cloud Gemini on Windows.
+The [CLI](cli/README.md) uses the same `genkan()` function and review screen in Chrome. It runs on your computer with the development server, and is not part of the hosted app. Automated tests run the complete CLI and review flow in real Chrome, with a simulated on-device model and cloud. With version 1, one fictional invoice email also worked from start to finish with real Gemini Nano and cloud Gemini on Windows.
 
 ```bash
 cat data.json | node cli/genkan.mjs "What you want"
@@ -79,7 +79,44 @@ node cli/genkan.mjs "What you want" --file data.json   # use this in Windows Pow
 
 ## Measured results
 
-We wrote the scoring script before the final round of tuning, then froze the detection code and scored it **once**, with real Gemini Nano (Chrome 158, RTX 5060 Ti). The 30 short, fictional text messages were written by AI: 10 by Claude, which also wrote this code, and 20 by Gemini. They were not used for tuning or run on Gemini Nano before scoring, and the Gemini messages were not opened during development. Each message was tested three times.
+All results below cover detection only, **before the human review**. All test records are fictional and were written by AI. They were run on real Gemini Nano, on one computer (Chrome 158, RTX 5060 Ti). They are not real business data. "Text masked by mistake" counts selected phrases that should have stayed visible. Some expected values may include ordinary words next to a name, so the "partly visible" counts are upper limits.
+
+### Second test: version 1 and version 2
+
+**This app uses version 2.** After the first test (below), we opened its 30 messages, used them for tuning, and built version 2. We then compared both versions **once** on 40 new records written by Gemini (24 text and 16 JSON), with three tries each.
+
+- We wrote the rules and the scoring script before opening the new records or running either version on them. We did not open the records or use them for tuning. We recorded the hashes of version 2 before scoring and did not change either version while it ran.
+- Both versions ran on the same record one after the other, and the version that went first alternated.
+- **We chose the version using this same test.** Our rule was to use version 2 unless it left more values fully visible than version 1. Because of this, version 2's score may look slightly better than its real accuracy. We will not run a third test on these records.
+
+| Records (tries) | Version | Values left fully visible | Partly visible | Text masked by mistake | Detection not finished | Median / longest time |
+|---|---|---|---|---|---|---|
+| English text (36) | 1 | 0 of 315 | 3 | 23 of 198 (11.6%) | 0 | 7.6 s / 44.0 s |
+| | **2** | **0 of 315** | 2 | 19 of 198 (9.6%) | 0 | 6.5 s / 30.0 s |
+| English JSON (24) | 1 | 24 of 171 (14.0%) | 0 | 23 of 105 (21.9%) | 1 | 5.2 s / 11.0 s |
+| | **2** | **3 of 171 (1.8%)** | 0 | 8 of 105 (7.6%) | 0 | 4.9 s / 8.5 s |
+| Japanese text (36) | 1 | 2 of 315 (0.6%) | 3 | 8 of 192 (4.2%) | 0 | 4.0 s / 26.9 s |
+| | **2** | **1 of 315 (0.3%)** | 1 | 10 of 192 (5.2%) | 0 | 5.4 s / 26.1 s |
+| Japanese JSON (23) | 1 | 24 of 174 (13.8%) | 0 | 4 of 93 (4.3%) | 0 | 4.7 s / 7.4 s |
+| | **2** | **3 of 174 (1.7%)** | 0 | 9 of 93 (9.7%) | 1 | 5.9 s / 8.2 s |
+| **All English (60)** | 1 | 24 of 486 (4.9%) | 3 | 46 of 303 (15.2%) | 1 | 6.7 s / 44.0 s |
+| | **2** | **3 of 486 (0.6%)** | 2 | 27 of 303 (8.9%) | 0 | 6.3 s / 30.0 s |
+| **All Japanese (59)** | 1 | 26 of 489 (5.3%) | 3 | 12 of 285 (4.2%) | 0 | 4.3 s / 26.9 s |
+| | **2** | **4 of 489 (0.8%)** | 1 | 19 of 285 (6.7%) | 1 | 5.7 s / 26.1 s |
+| **All (119)** | 1 | 50 of 975 (5.1%) | 6 | 58 of 588 (9.9%) | 1 | 5.1 s / 44.0 s |
+| | **2** | **7 of 975 (0.7%)** | 3 | 46 of 588 (7.8%) | 1 | 5.9 s / 30.0 s |
+
+- **Version 2 still misses values.** In 7 of 119 tries, at least one value was fully visible (version 1: 35). If we also count partly visible values, it was 10 of 119 (version 1: 40).
+- **Version 2 is worse in two ways for Japanese:** it masked more text by mistake (19 instead of 12) and took longer (median 5.7 s instead of 4.3 s).
+- Most of the improvement came from JSON (48 fully visible values down to 6). For text, the number went from 2 to 1.
+- Values left visible when detection did not finish are included. There was one in version 1 and none in version 2. Each version had 13 values that needed a person's check.
+- **One try was left out for both versions**, because version 2 returned no result. It was a Japanese JSON record. We do not know the cause. That record had no values to hide, so this did not change the number of visible values or which version we chose.
+- No records were left out because of their format, and no cloud AI calls were made. After scoring, we did not change the detection or masking code. We made one small change to the reply check, which was not part of this test.
+- **Tuning results are not a measure of accuracy.** On the tuning messages, the final version 2 code left 0 of 960 values fully visible in English and 0 of 396 in Japanese. The scored results were worse.
+
+### First test: version 1 only
+
+We wrote the scoring script before the final round of tuning, then froze version 1 and scored it once. The 30 short text messages were written by AI: 10 by Claude, which also wrote this code, and 20 by Gemini. They were not used for tuning or run on Gemini Nano before scoring, and the Gemini messages were not opened before then. Each message was tested three times. JSON was not scored.
 
 | Messages | Values left fully visible | Tries with no fully visible value | Text masked by mistake | Values needing a person's check | Median / longest time |
 |---|---|---|---|---|---|
@@ -88,18 +125,16 @@ We wrote the scoring script before the final round of tuning, then froze the det
 | **All English (25)** | **5 of 507 (1.0%)** | **70 of 75** | 62 of 453 (13.7%) | 5 | 5.5 s / 8.6 s |
 | **Japanese, by Gemini (5)** | **9 of 111 (8.1%)** | **7 of 15** | 11 of 75 (14.7%) | 10 | 4.2 s / 7.0 s |
 
-- Counts cover all three tries. "Text masked by mistake" counts selected phrases that should have stayed visible.
-- No try had a detection error, and no cloud AI calls were made. These results cover detection only, before the human review.
-- **Some values were only partly visible:** 9 in English and 7 in Japanese, not included in the "fully visible" column. Some expected values may include ordinary words next to a name, so this is an upper limit. If we also count partly visible values, every value was fully hidden in 64 of 75 English tries and 4 of 15 Japanese tries.
-- **Japanese results are weak, and five messages are too few for a reliable rate.** On the tuning messages, the final code left 0 of 387 values visible in English and 0 of 180 in Japanese. The scored results were worse, so the tuning results should not be used as a measure of accuracy.
-- This is a small test on fictional messages, not real business data. JSON was not scored. We did not tune detection after scoring.
+Another 9 English values and 7 Japanese values were only partly visible. If we also count these, every value was fully hidden in 64 of 75 English tries and 4 of 15 Japanese tries. No try had a detection error, and no cloud AI calls were made. Five Japanese messages are too few for a reliable rate. The two tests use different records, so their rates cannot be compared directly.
 
-**Attack examples:** We also tried 11 short fictional examples, three times each. They included text telling the detector to find nothing, disguised contacts, and a fake ID. In the final run, none of the values we checked was left fully visible. **We also used these examples for tuning, so they do not show how well it handles new attacks.** Earlier versions missed a birth date in three of three tries and an API key in one of three, so we added rules for both.
+### Attack examples
+
+We also tried 11 short fictional examples, three times each. They included text telling the detector to find nothing, disguised contacts, and a fake ID. In the last run of version 2, none of the values we checked were left fully visible, and detection did not finish in one of the 33 tries. **We also used these examples for tuning, so they do not show how well it handles new attacks.** Early development versions missed a birth date in three of three tries and an API key in one of three, so we added rules for both.
 
 ## Known limits
 
-- **Automatic detection misses some values.** The human review is essential, especially for Japanese, but people can miss things too.
-- **Detection can mask too much or choose the wrong type**, for example by treating a date as a company. This can make the cloud reply worse. You can unmask these values during review.
+- **Automatic detection misses some values.** The human review is essential in every language, but people can miss things too.
+- **Detection can mask too much or choose the wrong type**, for example by treating a date as a company. In our second test, version 2 did this more often than version 1 for Japanese. This can make the cloud reply worse. You can unmask these values during review.
 - **The reply check cannot find** a real value guessed without an ID, or two valid IDs that were swapped. A missing ID is not treated as an error, because many tasks do not use every ID.
 - **Masking does not guarantee anonymity.** The remaining details may still identify someone. Do not use it for content that is sensitive by itself, such as medical history. It also does not suit tasks that need the real values.
 - **It handles only text and JSON data**, not images, PDFs, or audio.

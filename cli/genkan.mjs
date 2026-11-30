@@ -9,10 +9,10 @@
  * ONLY_ON_DEVICE でも元の文面をクラウドに送ろうとするためです。
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { createDraft, createPayload } from '../src/payload.js';
-import { parseArgs, parseInput, USAGE, UsageError } from './args.mjs';
+import { MAX_INPUT_BYTES, parseArgs, parseInput, USAGE, UsageError } from './args.mjs';
 import { openReceiver } from './receiver.mjs';
 
 const EXIT = { done: 0, needs_review: 2, cancelled: 3, blocked: 4, error: 5, failed: 5 };
@@ -73,16 +73,26 @@ async function openChrome(url) {
   child.unref();
 }
 
-async function readStdin() {
-  if (process.stdin.isTTY) throw new UsageError('No data. Use a pipe or --file. Run with --help for examples.');
+/** Stop reading once the data is too large. parseInput() then rejects it. / 大きすぎたら読むのをやめる（parseInput() が断る） */
+async function readLimited(stream) {
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size > MAX_INPUT_BYTES) break;
+  }
   return Buffer.concat(chunks);
 }
 
-function readInputFile(file) {
+async function readStdin() {
+  if (process.stdin.isTTY) throw new UsageError('No data. Use a pipe or --file. Run with --help for examples.');
+  return readLimited(process.stdin);
+}
+
+async function readInputFile(file) {
   try {
-    return readFileSync(file);
+    return await readLimited(createReadStream(file));
   } catch {
     throw new UsageError('The file could not be read.');
   }
@@ -95,7 +105,7 @@ async function main() {
     return 0;
   }
   const origin = appOrigin();
-  const data = parseInput(args.file ? readInputFile(args.file) : await readStdin(), args);
+  const data = parseInput(await (args.file ? readInputFile(args.file) : readStdin()), args);
   try {
     // Same checks as genkan(), before Chrome opens. These messages never contain input text.
     // genkan() と同じ確認を、Chrome を開く前に行う。この案内に入力の文は入らない

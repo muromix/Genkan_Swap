@@ -5,10 +5,26 @@
  * Limit: if the model swaps two valid IDs in its own explanation, this check cannot detect it.
  * 限界: AI が説明文の中で正しい ID 同士を入れ替えた場合は、見つけられません。
  */
-import { ENTITY_TYPES, findPatternSpans, mergeSpans } from './masking.js';
+import { ENTITY_TYPES, findPatternSpans, mergeSpans, removeInvisible } from './masking.js';
 
 const PLACEHOLDER = /\[([A-Z]+)_(\d+)\]/g;
 const TYPES = ENTITY_TYPES.join('|');
+// The type names in Japanese. Only the types that were sent are checked, so a heading such as 【メール1】
+// is ordinary text when no email was masked. [図1] and 【第1回】 are always ordinary text.
+// 種類の名前を日本語にした言葉。送った種類だけを調べるので、メールを伏せていなければ【メール1】という
+// 見出しは普通の文として扱う。[図1] や【第1回】は、いつも普通の文として扱う
+const JA_TYPES = {
+  PERSON: '人物|個人|人名|氏名|名前',
+  COMPANY: '会社|会社名|企業|企業名|組織|法人',
+  EMAIL: 'メール|メールアドレス|電子メール',
+  PHONE: '電話|電話番号',
+  ADDRESS: '住所|所在地',
+  BANK: '銀行|口座|銀行口座|口座番号',
+  CARD: 'カード|カード番号',
+  AMOUNT: '金額',
+  DATE: '日付|生年月日',
+  ID: '識別子|識別番号'
+};
 
 // ID-like text that is not an exact "[TYPE_1]" / 正しい形ではない、ID に似た文字列
 const BROKEN_IDS = [
@@ -17,6 +33,14 @@ const BROKEN_IDS = [
   new RegExp(`\\[\\s*(?:${TYPES})(?![A-Za-z])`, 'i'),
   /[[【][^\]】\s]{1,20}_\s?\d+\s?[\]】]/
 ];
+
+/** "[人物1]" or "【会社 2】", for the types that were sent. / 送った種類の「[人物1]」「【会社 2】」など */
+function hasTranslatedId(text, sentPlaceholders) {
+  const sentTypes = new Set([...sentPlaceholders].map((placeholder) => placeholder.slice(1, placeholder.lastIndexOf('_'))));
+  const words = [...sentTypes].map((type) => JA_TYPES[type]).filter(Boolean);
+  if (words.length === 0) return false;
+  return new RegExp(`[[【]\\s*(?:${words.join('|')})\\s*[-:]?\\s*[\\d一二三四五六七八九十]+\\s*[\\]】]`).test(text);
+}
 
 // Never show the real value of these types in verification steps: they may belong to the scammer.
 // 確認手順では実値に戻さない種類。詐欺師の連絡先や口座の可能性があるため。
@@ -27,6 +51,8 @@ export const UNSAFE_IN_STEPS = new Set(['PHONE', 'EMAIL', 'URL', 'BANK', 'CARD']
  * 実値に戻してはいけないか。検出した種類は間違うことがあるため、値そのものも調べます。
  */
 function isBlocked(item, blockedTypes) {
+  // Marked by createDraft(), which knows every type found for the value / createDraft() が、見つけた種類をすべて調べて付ける
+  if (item.blocked) return true;
   if (blockedTypes.size === 0) return false;
   return (
     blockedTypes.has(item.type) ||
@@ -41,8 +67,10 @@ export function hasOnlySentIds(text, sentPlaceholders) {
     if (!sentPlaceholders.has(placeholder)) allKnown = false;
     return ' ';
   });
-  const folded = rest.normalize('NFKC');
-  return allKnown && !BROKEN_IDS.some((pattern) => pattern.test(folded));
+  const folded = removeInvisible(rest.normalize('NFKC'));
+  return (
+    allKnown && !BROKEN_IDS.some((pattern) => pattern.test(folded)) && !hasTranslatedId(folded, sentPlaceholders)
+  );
 }
 
 /**

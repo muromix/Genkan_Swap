@@ -5,6 +5,10 @@
 import { ENTITY_TYPES } from './masking.js';
 import { getLang, onLangChange, t } from './i18n.js';
 
+// After any change, Send stays off for this long, so a click already on its way cannot send unread text
+// 内容が変わった後、この時間は送信できない。押しかけていたクリックで、読んでいない文を送らないため
+const SEND_PAUSE_MS = 1000;
+
 const make = (tag, className, text) => {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -35,6 +39,15 @@ export function openReview(draft) {
     dialog.setAttribute('aria-labelledby', 'review-title');
     let selection = null;
     let confirmed = false;
+    let acknowledged = false;
+    let pausedUntil = 0;
+
+    // Only a real click or key press counts. Clicks made by page scripts are ignored.
+    // 人のクリックとキー操作だけを受け付け、ページのスクリプトが起こしたクリックは無視する
+    const onPersonClick = (button, action) =>
+      button.addEventListener('click', (event) => {
+        if (event.isTrusted) action();
+      });
 
     const title = make('h2');
     title.id = 'review-title';
@@ -83,7 +96,10 @@ export function openReview(draft) {
     columns.append(left, right);
     dialog.append(title, lead, warning, unresolved, columns, ackRow, actions);
 
-    const canSend = () => draft.unresolved.length === 0 && (draft.detectionOk === true || ack.checked);
+    const canSend = () =>
+      performance.now() >= pausedUntil &&
+      draft.unresolved.length === 0 &&
+      (draft.detectionOk === true || (acknowledged && ack.checked));
     const updateButtons = () => {
       sendButton.disabled = !canSend();
       maskButton.disabled = !selection;
@@ -145,7 +161,7 @@ export function openReview(draft) {
           const button = make('button', 'btn-ghost btn-sm', t('dismissBtn'));
           button.type = 'button';
           button.dataset.dismiss = index;
-          button.addEventListener('click', () => change(() => draft.dismiss(index)));
+          onPersonClick(button, () => change(() => draft.dismiss(index)));
           row.append(label, button);
           return row;
         })
@@ -159,7 +175,7 @@ export function openReview(draft) {
           button.type = 'button';
           button.dataset.unmask = item.placeholder;
           button.setAttribute('aria-label', `${t('unmaskBtn')} ${item.placeholder}`);
-          button.addEventListener('click', () => change(() => draft.unmask(item.placeholder)));
+          onPersonClick(button, () => change(() => draft.unmask(item.placeholder)));
           row.append(make('span', 'mask-tag', item.placeholder), make('span', 'vault-orig', item.original), button);
           return row;
         })
@@ -172,6 +188,9 @@ export function openReview(draft) {
       action();
       selection = null;
       ack.checked = false;
+      acknowledged = false;
+      pausedUntil = performance.now() + SEND_PAUSE_MS;
+      setTimeout(updateButtons, SEND_PAUSE_MS + 20);
       render();
     };
 
@@ -201,17 +220,31 @@ export function openReview(draft) {
     document.addEventListener('selectionchange', onSelection);
     // Keep the text selection when the button is pressed / ボタンを押しても文字の選択を消さない
     maskButton.addEventListener('mousedown', (event) => event.preventDefault());
-    maskButton.addEventListener('click', () => {
+    onPersonClick(maskButton, () => {
       if (!selection) return;
       const { start, end } = selection;
       change(() => draft.maskSelection(start, end, typeSelect.value));
     });
-    ack.addEventListener('change', updateButtons);
+    // A "change" event is trusted even after a script's click(), so check the click itself. The label is
+    // included, because clicking it also clicks the checkbox.
+    // change イベントは、スクリプトの click() でも isTrusted になるため、クリックで確かめる。
+    // ラベルを押してもチェックが変わるので、ラベルも対象にする
+    ackRow.addEventListener(
+      'click',
+      (event) => {
+        if (event.isTrusted) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true
+    );
+    onPersonClick(ack, () => {
+      acknowledged = ack.checked;
+      updateButtons();
+    });
     cancelButton.addEventListener('click', () => dialog.close());
-    sendButton.addEventListener('click', (event) => {
-      // Ignore clicks made by page scripts: only a real click or key press can send
-      // ページのスクリプトが起こしたクリックは無視する。送れるのは、人のクリックかキー操作だけ
-      if (!event.isTrusted || !canSend()) return;
+    onPersonClick(sendButton, () => {
+      if (!canSend()) return;
       confirmed = true;
       dialog.close();
     });

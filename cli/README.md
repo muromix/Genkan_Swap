@@ -42,7 +42,7 @@ This CLI runs on your own computer with the development server. It is not part o
 
 **Limits:** The CLI cannot protect data from other software on the same computer. When the CLI opens Chrome, the secret is part of Chrome's start command, so software running as the same user may be able to see it. The result contains real values, so be careful where you save it.
 
-**Tested:** `npm test` covers the receiver, options, and input. On Windows, we also tested the complete CLI and review flow in real Chrome, with a simulated on-device model and cloud. One fictional invoice email also worked from start to finish with real Gemini Nano and cloud Gemini; a test script pressed Send after checking the prompt. Automatically opening your usual Chrome, macOS, and Linux have not been tested.
+**Tested:** `npm test` covers the receiver, options, and input. On Windows, we also tested the complete CLI and review flow in real Chrome, with a simulated on-device model and cloud. With version 1, one fictional invoice email also worked from start to finish with real Gemini Nano and cloud Gemini; a test script pressed Send after checking the prompt. We have not tested macOS, Linux, or automatically opening your usual Chrome.
 
 ---
 
@@ -82,5 +82,5 @@ This CLI runs on your own computer with the development server. It is not part o
 - 宛先、呼び出し元、毎回作る合言葉を確かめます（Chrome が先に送る `OPTIONS` では、宛先と呼び出し元だけ）。仕事を渡すのも、結果を受け取るのも一度だけです。
 - **CLI が止まると確認画面を閉じ、その後は送れないようにします。** 確かめるのは約1秒ごとなので、止まった直後に送信ボタンを押すと、送られる可能性があります。
 - 同じ PC で動くほかのソフトからは守れません。合言葉は Chrome の起動時の引数に入るため、同じ利用者のソフトから見えることがあります。結果には実値が入るので、保存先にも気を付けてください。
-- **確かめたこと：** Windows で、架空の請求メール1件を、本物の Nano とクラウドで最後まで試しました（確認用スクリプトが送る文を点検し、送信ボタンを押しました）。
+- **確かめたこと：** `npm test` で、受付、設定、入力を確かめました。Windows では、模擬の端末内モデルとクラウドを使い、本物の Chrome で CLI から確認画面までを通して確かめました。版1では、架空の請求メール1件を、本物の Nano とクラウドでも最後まで試しました（確認用スクリプトが送る文を点検し、送信ボタンを押しました）。
 - **未確認：** 普段使う Chrome の自動起動、macOS と Linux。

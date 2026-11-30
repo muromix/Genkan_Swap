@@ -9,11 +9,13 @@
 import {
   addManualSpan,
   applyMask,
+  createValueFinder,
   ENTITY_TYPES,
   findPatternSpans,
   locateAll,
   mergeSpans,
-  removeByPlaceholder
+  removeByPlaceholder,
+  removeInvisible
 } from './masking.js';
 
 const MAX_DEPTH = 20;
@@ -60,6 +62,11 @@ export function createPayload(data, request) {
         }
         addLeaves(item, [...path, key]);
       }
+      // The name of an empty field is sent too, so it must also be checked
+      // 中身が空の項目も、項目名は送るので、検出用の文章に入れる
+      if (path.length > 0 && Object.keys(value).length === 0) {
+        text += `${path.join('.')}: ${Array.isArray(value) ? '[]' : '{}'}\n`;
+      }
       return;
     }
     text += `${path.join('.')}: `;
@@ -79,19 +86,38 @@ export function createPayload(data, request) {
 
 /** Keep only the parts inside the ranges. / 範囲の中だけを残します */
 export function clipSpans(spans, ranges) {
+  const clip = (span, range) => ({
+    ...span,
+    start: Math.max(span.start, range.start),
+    end: Math.min(span.end, range.end)
+  });
+  const isNotEmpty = (span) => span.start < span.end;
+  const overlaps = (span, range) => Math.max(span.start, range.start) < Math.min(span.end, range.end);
   return mergeSpans(
     spans.flatMap((span) =>
       ranges
-        .map((range) => ({ ...span, start: Math.max(span.start, range.start), end: Math.min(span.end, range.end) }))
-        .filter((part) => part.start < part.end)
+        .filter((range) => overlaps(span, range))
+        .map((range) => ({
+          ...clip(span, range),
+          ...(span.parts && { parts: span.parts.map((part) => clip(part, range)).filter(isNotEmpty) })
+        }))
     )
   );
 }
 
-/** "items.*.name" matches "items.0.name". / "items.*.name" は "items.0.name" に当てはまる */
-function matchesPath(pattern, path) {
-  const parts = pattern.split('.');
-  return parts.length === path.length && parts.every((part, i) => part === '*' || part === path[i]);
+/**
+ * "items.*.name" matches "items.0.name". A field name can contain dots, so "customer.company" matches
+ * both a field inside "customer" and one field with that exact name.
+ * "items.*.name" は "items.0.name" に当てはまります。項目名そのものにドットが入ることもあるため、
+ * "customer.company" は、customer の中の項目と、その名前の項目の両方に当てはまります。
+ */
+function matchesPath(pattern, [key, ...rest]) {
+  if (key === undefined) return false;
+  return ['*', key].some((name) =>
+    rest.length === 0
+      ? pattern === name
+      : pattern.startsWith(`${name}.`) && matchesPath(pattern.slice(name.length + 1), rest)
+  );
 }
 
 function checkOptions({ fields = {}, keep = [], keepMasked = [], output = 'text' } = {}) {
@@ -164,9 +190,20 @@ export function createDraft(payload, detection, options) {
 
   // A field name that the model took for a name needs the user's check
   // モデルが名前と判断した項目名は、利用者が確認する
+  // Spaces and invisible characters at both ends do not count / 両端の空白と見えない文字は数えない
   const suspiciousKeys = keys.filter(({ key, start }) => {
     const end = start + key.length;
-    return detection.spans.some((span) => span.start <= start && end <= span.end && span.end <= end + 1);
+    let from = end;
+    let to = start;
+    let at = start;
+    for (const character of key) {
+      if (removeInvisible(character).trim()) {
+        from = Math.min(from, at);
+        to = at + character.length;
+      }
+      at += character.length;
+    }
+    return from < to && detection.spans.some((span) => span.start <= from && to <= span.end && span.end <= end + 1);
   });
   const keyItems = [...new Set(suspiciousKeys.map(({ key }) => key))].map((original) => ({
     original,
@@ -184,9 +221,30 @@ export function createDraft(payload, detection, options) {
     output
   };
 
+  // A value found as a keepMasked type is never restored, also when it is inside a longer value with
+  // another type, or when the same value has another type somewhere else
+  // keepMasked の種類として見つけた値は、別の種類の長い値に含まれていても、ほかの場所で別の種類に
+  // なっていても、実値に戻さない
+  const isBlockedPart = (part) => keepMasked.includes(part.type);
+  const blockedParts = (spans) => spans.flatMap((span) => span.parts ?? [span]).filter(isBlockedPart);
+  const markBlocked = () => {
+    if (keepMasked.length === 0) return;
+    const parts = blockedParts([...patterns, ...detection.spans, ...draft.spans]);
+    const hasBlockedValue = createValueFinder([...new Set(parts.map((part) => text.slice(part.start, part.end)))]);
+    const ids = new Set(
+      draft.segments
+        .filter(({ kind, start, end }) => kind === 'mask' && parts.some((part) => part.start < end && start < part.end))
+        .map((segment) => segment.text)
+    );
+    for (const item of draft.vault) {
+      if (ids.has(item.placeholder) || hasBlockedValue(item.original)) item.blocked = true;
+    }
+  };
+
   const build = (spans) => {
     draft.spans = normalize(spans);
     Object.assign(draft, applyMask(text, draft.spans));
+    markBlocked();
 
     const maskedValue = (range) =>
       draft.segments
@@ -231,14 +289,19 @@ export function createDraft(payload, detection, options) {
 
 /**
  * Field names are sent as they are, so a name that clearly holds personal data blocks the request:
- * a pattern match (such as an email address), or a value that is masked somewhere else.
+ * a pattern match (such as an email address), or a value that is masked somewhere else. Every masked
+ * form counts ("Kenji" and "Kenji Sato"), and so does a number or code inside a longer masked value.
  * 項目名はそのまま送るため、個人情報だと分かる項目名があれば送りません。
- * 規則に合うもの（メールアドレスなど）と、ほかの場所で伏せた値が対象です。
+ * 規則に合うもの（メールアドレスなど）と、ほかの場所で伏せた値が対象です。伏せた書き方のすべて
+ * （「Kenji」と「Kenji Sato」など）と、伏せた長い値の中にある番号も調べます。
  */
-export function hasPersonalKey({ payload, vault }) {
-  return payload.keys.some(
-    ({ key }) =>
-      findPatternSpans(key).length > 0 ||
-      vault.some(({ original }) => original.trim().length >= 2 && locateAll(key, original).length > 0)
+export function hasPersonalKey({ payload, spans, vault }) {
+  const valueOf = ({ start, end }) => payload.text.slice(start, end);
+  const codes = spans.flatMap((span) => span.parts.map(valueOf)).filter((value) => /\d/.test(value) && value.length >= 4);
+  const values = [...new Set([...vault.map((item) => item.original), ...spans.map(valueOf), ...codes])].filter(
+    (value) => value.trim().length >= 2
+  );
+  return [...new Set(payload.keys.map(({ key }) => key))].some(
+    (key) => findPatternSpans(key).length > 0 || values.some((value) => locateAll(key, value).length > 0)
   );
 }

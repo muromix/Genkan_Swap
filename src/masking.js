@@ -47,10 +47,80 @@ function isGeneric(value) {
   return GENERIC_WORDS.has(entityKey(value)) || (words.length > 0 && words.every((word) => GENERIC_WORDS.has(word)));
 }
 
-// Names that are also ordinary words of five letters or more (shorter ones are covered by a length check)
-// 普通の単語でもある名前（5 文字以上。4 文字以下は長さで判断する）
+// A phrase is a job title only when every word is one of these, so company names are not dropped
+// すべての単語がこの中にあるときだけ役職とみなし、会社名を除かないようにする
+const TITLE_NOUNS = new Set(
+  (
+    'manager director engineer designer coordinator representative lead leader specialist counsel analyst officer ' +
+    'assistant developer consultant administrator supervisor president technician recruiter accountant editor ' +
+    'architect intern associate planner operator advisor strategist scientist researcher controller secretary ' +
+    'treasurer receptionist trainer buyer clerk agent rep executive partner owner instructor chair chairperson head'
+  ).split(' ')
+);
+const TITLE_WORDS = new Set(
+  (
+    'team senior junior chief principal staff deputy vice general regional national global interim acting product ' +
+    'project program programme sales marketing finance financial operations warehouse logistics customer client support ' +
+    'success service services human resources hr it qa quality assurance software hardware backend frontend ' +
+    'fullstack data security platform infrastructure network systems system release on-call oncall engineering design ' +
+    'legal compliance account accounts payable receivable procurement purchasing facilities office business ' +
+    'development technical technology tech research content community media public relations training talent recruitment ' +
+    'hiring shift store branch field site tier level event travel web mobile cloud devops database payroll ' +
+    'billing delivery shipping order front desk help information risk audit tax strategy planning production ' +
+    'manufacturing maintenance safety health education vp svp evp of and the for'
+  ).split(' ')
+);
+
+/** "Senior Finance Manager" or "VP of Sales", but not a name. / 役職だけの言葉か（名前は含まない） */
+function isJobTitle(value) {
+  const words = value.toLowerCase().replace(/[(),.&/]/g, ' ').split(/\s+/u).filter(Boolean);
+  if (words.length === 0) return false;
+  const known = (word) => TITLE_WORDS.has(word) || TITLE_NOUNS.has(word) || /^\d{1,2}$/.test(word);
+  if (!words.every(known)) return false;
+  return TITLE_NOUNS.has(words.at(-1)) || /^(?:vp|svp|evp|head|director|manager|president|chief)$/.test(words[0]);
+}
+
+const JA_AREAS =
+  '(?:営業|総務|人事|経理|財務|法務|技術|開発|企画|広報|製造|生産|管理|事業|物流|倉庫|購買|調達|品質|品質管理|情報|情報システム|システム|' +
+  'カスタマーサポート|カスタマー|サポート|お客様|プロジェクト|マーケティング|セールス|設計|研究|業務|配送|受付|第[一二三四五\\d]+)';
+const JA_PLACE_OR_ROLE = new RegExp(
+  `^(?:${JA_AREAS}{0,3}(?:本部|部門|部|課|室|係|チーム|グループ|担当者?|責任者|マネージャー|リーダー|ディレクター|エンジニア|` +
+    `デザイナー|アーキテクト|アナリスト|部長|課長|係長|室長|主任|センター)(?:様|さん)?|(?:(?:本社|支社|本店|支店|[東西南北]棟|[A-Z]棟|\\d+階)の?)?(?:第\\s?\\d+|大|小)?(?:会議室|応接室)[A-Z\\d]*)$`,
+  'u'
+);
+
+const NUMERIC_DATE =
+  /^(?:(?:19|20)\d{2}[-/.年]\s?\d{1,2}[-/.月]\s?\d{1,2}日?|\d{1,2}月\s?\d{1,2}日)(?:\s?\([月火水木金土日]\))?(?:[T ]?\d{1,2}(?::\d{2}){1,2}(?:Z|[+-]\d{2}:?\d{2})?)?$|^\d{1,2}時(?:\d{1,2}分|半)?$/u;
+
+/** True when the value is only a date or a time. Birth dates are found by the rules instead. */
+/** 日付や時刻だけの値か（生年月日は、別の規則で見つける） */
+const isDateOrTime = (value) => {
+  const trimmed = foldWidth(value.trim());
+  return DATE_ONLY.test(trimmed) || TIME_ONLY.test(trimmed) || NUMERIC_DATE.test(trimmed);
+};
+
+/** True for a phrase or sentence, such as "Turn off the router". Names rarely contain these words. */
+/** 「Turn off the router」のような、文の一部か（名前にはほとんど入らない言葉で判断する） */
+function isPhrase(value) {
+  const words = value.split(/\s+/u);
+  const ordinary = words.filter((word) => /^[a-z][a-z'’]*[,.;:!?]?$/.test(word));
+  return (
+    ordinary.length >= 2 &&
+    words.some((word) => /^(?:your|how|is|are|was|were|this|that|off|please|has|have|takes|when|if|will)$/i.test(word))
+  );
+}
+
+/** True for job titles, departments, and meeting rooms. / 役職・部署・会議室か */
+const isRoleOrPlace = (value) => isJobTitle(value) || JA_PLACE_OR_ROLE.test(foldWidth(value.trim()));
+
+// Names that are also ordinary words / 普通の単語でもある名前
 const WORD_NAMES = new Set(
   (
+    'will may mark rose hope joy art bill rob sue pat jack gene dean wade drew rich guy ray sky dale reed lane ford ' +
+    'rock cash page chip max lily iris ivy ruby dawn june eve jean grey west hill wood lake moon star king duke earl ' +
+    'lord bush rice bean cook ball bell bird bond day fox wolf lamb hood hunt lock long love mill park pool read ' +
+    'rush self snow song sun wall ward wise gap zoom meta sage box line work best bright case close cross early ' +
+    'french gates golden good knight little major miles noble north small south swift weaver bishop shepherd ' +
     'grace faith frank grant chase hunter summer autumn april august angel amber crystal olive pearl daisy robin ' +
     'violet mason baker cooper miller taylor carter porter parker archer fisher potter turner walker young brown ' +
     'green white black short sharp stone woods rivers brooks banks fields price power justice constant ' +
@@ -81,6 +151,40 @@ const DATE_ONLY = new RegExp(
 );
 const TIME_ONLY = /^(?:[01]?\d|2[0-4])(?::[0-5]\d)?\s?[ap]\.?m\.?$|^(?:[01]?\d|2[0-4]):[0-5]\d$/i;
 
+// Zero-width characters, soft hyphens, text direction marks, variation selectors, and control codes
+// ゼロ幅文字、ソフトハイフン、文字の向きの指定、異体字セレクタ、制御文字
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]|(?!\s)\p{Cc}/gu;
+
+/** Remove characters that cannot be seen, so they cannot hide a value from a search. / 見えない文字を除きます */
+export const removeInvisible = (text) => text.replace(INVISIBLE, '');
+
+/**
+ * The text without invisible characters, and a way to turn its ranges into ranges of the original text.
+ * Invisible characters inside a range, or right after it, are part of the original range.
+ * 見えない文字を除いた文章と、その範囲を元の文章の範囲に直す関数を返します。
+ * 範囲の中とすぐ後ろにある見えない文字は、元の範囲に含めます。
+ */
+function skipInvisible(text) {
+  const clean = removeInvisible(text);
+  if (clean.length === text.length) return { clean, toOriginal: (span) => span };
+
+  const offsets = [];
+  let at = 0;
+  for (const match of text.matchAll(INVISIBLE)) {
+    for (; at < match.index; at += 1) offsets.push(at);
+    at += match[0].length;
+  }
+  for (; at <= text.length; at += 1) offsets.push(at);
+
+  const toOriginal = (span) => ({
+    ...span,
+    start: offsets[span.start],
+    end: offsets[span.end],
+    ...(span.parts && { parts: span.parts.map(toOriginal) })
+  });
+  return { clean, toOriginal };
+}
+
 const DASHES = /[‐-―−﹘﹣]/;
 const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{N}]/u;
 
@@ -93,8 +197,9 @@ export function foldWidth(text) {
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     const code = text.charCodeAt(i);
-    if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0);
-    else if (code === 0x3000 || code === 0x00a0) out += ' ';
+    if (code < 0x80) out += ch;
+    else if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0);
+    else if (/\p{Zs}/u.test(ch)) out += ' ';
     else if (code === 0xffe5) out += '¥';
     else if (DASHES.test(ch)) out += '-';
     else out += ch;
@@ -117,7 +222,7 @@ function normalizeWithMap(text) {
   for (const match of text.matchAll(/[\s\S][\p{M}\uFF9E\uFF9F]*/gu)) {
     const start = match.index;
     const end = start + match[0].length;
-    const normalized = foldWidth(match[0].normalize('NFKC')).replace(/\s/gu, '').toLowerCase();
+    const normalized = removeInvisible(foldWidth(match[0].normalize('NFKC'))).replace(/\s/gu, '').toLowerCase();
     for (let i = 0; i < normalized.length; i += 1) {
       starts.push(start);
       ends.push(end);
@@ -131,6 +236,30 @@ function entityKey(text) {
   return normalizeWithMap(text).value;
 }
 
+/** Letters and digits only. / 文字と数字だけ */
+const squash = (value) => entityKey(value).replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * Returns a function that is true when a text contains any of the values.
+ * Numbers also match without spaces and marks (449-123 and 449123).
+ * どれかの値が文章の中にあるかを調べる関数を返します。
+ * 数字を含む値は、空白や記号の違いも無視します（449-123 と 449123）。
+ */
+export function createValueFinder(values) {
+  const items = values.map((value) => {
+    const plain = squash(value);
+    return { value, key: entityKey(value), code: plain.length >= 4 && /\p{N}/u.test(plain) ? plain : '' };
+  });
+  return (text) => {
+    const key = entityKey(text);
+    const plain = squash(text);
+    return items.some(
+      (item) =>
+        (item.code && plain.includes(item.code)) || (key.includes(item.key) && locateAll(text, item.value).length > 0)
+    );
+  };
+}
+
 /** True when the range cuts a Latin word or a number in two. / 英単語や数字の途中で切れる範囲か */
 function cutsWord(text, start, end) {
   const cutAt = (index) =>
@@ -139,10 +268,14 @@ function cutsWord(text, start, end) {
 }
 
 /**
- * Find every occurrence of a value, ignoring width, whitespace, and case differences.
- * 文字の幅・空白・大文字小文字の違いを無視して、値が出てくる場所をすべて探します。
+ * Find every occurrence of a value, ignoring width, whitespace, case, and invisible characters.
+ * 文字の幅・空白・大文字小文字・見えない文字の違いを無視して、値が出てくる場所をすべて探します。
  */
-export function locateAll(text, original, normalizedText = normalizeWithMap(text)) {
+export function locateAll(text, original, normalizedText) {
+  if (!normalizedText) {
+    const { clean, toOriginal } = skipInvisible(text);
+    return locateAll(clean, original, normalizeWithMap(clean)).map(toOriginal);
+  }
   const needle = entityKey(original);
   if (!needle) return [];
 
@@ -161,12 +294,21 @@ export function locateAll(text, original, normalizedText = normalizeWithMap(text
     // 名前の Will や May で、普通の単語 will や may を伏せない
     const found = text.slice(start, end);
     const isOrdinaryWord =
-      /^[a-z]+$/.test(found) && /[A-Z]/.test(original) && (found.length <= 4 || WORD_NAMES.has(found));
-    if (isOrdinaryWord) continue;
+      /^[a-z]+$/.test(found) && /[A-Z]/.test(original) && (WORD_NAMES.has(found) || NOT_CANDIDATES.has(found));
+    if (isOrdinaryWord && !isSpokenTo(text, start, end)) continue;
 
     ranges.push({ start, end });
   }
   return ranges;
+}
+
+/** "thanks mark," or "mark: done" uses the word as a name. / "thanks mark," や "mark: done" では名前として使っている */
+function isSpokenTo(text, start, end) {
+  const before = text.slice(Math.max(0, start - 14), start);
+  const after = text.slice(end, end + 3);
+  if (/(?:^|\n)[ \t]*$/.test(before) && (start < 14 || before.includes('\n')) && /^:/.test(after)) return true;
+  const called = /(?:^|[^A-Za-z])(?:thanks|thank you|thx|hi|hey|hello|dear|cc|ask|tell) $|@$/i.test(before);
+  return called && (end === text.length || /^[ \t]*[,.!?;:\n]/.test(after));
 }
 
 const LEGAL_FORMS =
@@ -195,7 +337,7 @@ function companyLead(core) {
  * 文からは番号らしい部分だけを使い、日付や時刻だけなら番号として扱いません。
  */
 export function idParts(original) {
-  if (DATE_ONLY.test(original.trim()) || TIME_ONLY.test(original.trim())) return [];
+  if (isDateOrTime(original)) return [];
   const ordinaryWords = original.split(/\s+/u).filter((word) => /^[a-z][a-z'’]*[,.;:!?]?$/.test(word));
   // Japanese has no spaces, so look for sentence marks and hiragana / 日本語は、句読点とひらがなで文と判断する
   const isJapaneseSentence = /[、。]/.test(original) && /\p{Script=Hiragana}{2}/u.test(original);
@@ -212,6 +354,85 @@ const EN_TITLE_START = /^(?:mr|mrs|ms|miss|dr|prof)\.?\s+/i;
 /** Remove honorifics and job titles from a name. / 敬称や役職を除いた名前 */
 function bareName(name) {
   return name.replace(HONORIFICS, '').replace(JA_TITLE_END, '').replace(EN_TITLE_START, '').trim() || name;
+}
+
+// Common terms that are not company names / 会社名ではない、一般的な略語
+const COMMON_ACRONYMS = new Set(
+  (
+    'AI API APP AM PM ATM BCC BCP BGM BTO CAD CC CD CDN CMS CPU CRM CS CSR CSS CSV CTA CV DB DBA DM DNS DPI DVD EC ECC ' +
+    'EOL ERP ETA ETC EU EV FAQ FAX FTP FYI GDP GPS GPU GUI HD HDD HDMI HP HR HTML HTTP HTTPS IC ID IOT IP ISO IT JAN JIS JP ' +
+    'JPEG JPY JSON JST KPI KYC LAN LED LTE MAC MBA MFA MTG NAS NDA NFC NG NO NPO OA OB OCR OEM OFF OG OJT OK OKR ON OS OSS ' +
+    'OTP PC PDCA PDF PIN PJ PL PNG POP POS PR PRD PTA QA QC QR RAM RFP ROI SAAS SDGS SDK SEO SIM SLA SMS SNS SOP SQL SSD ' +
+    'SSH SSL SSO STEP SVG TBD TEL TLS TODO TV UAT UI UK UPS URL US USA USB USD UTC UX VAT VIP VPN VR WBS WEB WIFI WIP XML ' +
+    'XS XL XXL ZIP NEW OPEN CLOSE DONE HIGH LOW MEMO NOTE PLAN SALE TEST URGENT INFO FREE STOP START MAX MIN TOP END ' +
+    'JSTQB NEET LGBTQ RE FW PS AED CT MRI ICU DIY BBQ CM DJ DX GX HRBP UTM BI ETL MVP POC PMO PMP PM PO QMS RPA RACI'
+  ).split(' ')
+);
+
+const ROLE =
+  '(?:customer|client|contact|user|person|employee|guest|recipient|sender|manager|owner|applicant|candidate|staff|' +
+  'member|attendee|participant|assignee|requester|reporter|author|driver|student|teacher|buyer|seller|cardholder|' +
+  'account_holder|passenger|organizer|host|interviewer|approver|reviewer|agent|patient|tenant|supervisor)';
+const PEOPLE_FIELD = new RegExp(
+  '^(?:customer|contact|assignee|owner|requester|reporter|recipient|sender|organizer|approver|reviewer|interviewer|' +
+    'applicant|candidate|guest|manager|attendee|participant|author|passenger|cardholder|account_holder)s?$'
+);
+const hasDigit = (value) => /\d/.test(value);
+const isShortText = (value) => value.length <= 80 && !/[.!?。！？]\s*\S/.test(value.replace(/\b[A-Z]\w{0,3}\./g, ''));
+const isNameText = (value) => isShortText(value) && !hasDigit(value) && value.split(/\s+/).length <= 5;
+
+// What a field name says about its value. The value must also look right for that type.
+// 項目名から分かる値の種類。値の形も、その種類らしいときだけ使う。
+const FIELD_RULES = [
+  ['PERSON', new RegExp(`^(?:(?:${ROLE}|full|first|last|middle|family|given|legal|preferred)_?name|surname|sei|mei|contact_(?:first|last|person)|(?:.+_)?(?:kana|furigana|yomi|yomigana))$`), isNameText],
+  ['PERSON', PEOPLE_FIELD, (value) => isNameText(value) && /^[\p{Lu}\p{Script=Han}ァ-ヶぁ-ん]/u.test(value)],
+  ['COMPANY', /^(?:company|organi[sz]ation|org|vendor|supplier|employer|bank|merchant|carrier|partner|school|hospital)(?:_name)?$/, isShortText],
+  ['ADDRESS', /^(?:(?:shipping|billing|delivery|home|mailing|return|pickup|office|street|postal|work|current)_)?address(?:_?line)?_?\d?$|^street$|^(?:postal|zip|post)_?code$|^zip$/, (value) => value.length <= 150],
+  ['PHONE', /^(?:.+_)?(?:phone|tel|telephone|mobile|cell|fax)(?:_(?:number|no))?$/, (value) => (value.match(/\d/g) ?? []).length >= 4],
+  ['CARD', /^(?:.+_)?(?:card_(?:number|no|pan)|pan)$/, hasDigit],
+  ['BANK', /^(?:.+_)?(?:account_(?:number|no)|bank_account|iban|routing(?:_(?:number|no))?|swift|bic)$/, hasDigit],
+  ['DATE', /^(?:date_of_birth|birth_?date|birthday|dob)$/, hasDigit],
+  ['ID', new RegExp(`^(?:.+_)?(?:${ROLE}|order|invoice|ticket|contract|transaction|booking|reservation|tracking|reference|case|claim|policy|account|payment|shipment|request|license|passport|registration|po|quote|receipt|confirmation|serial|subscription)_(?:id|no|number|code|ref)$`), hasDigit],
+  ['ID', /^(?:.+_)?(?:pin|passcode|password|secret|token|api_key|access_key)$/, (value) => value.length >= 4],
+  ['AMOUNT', /^(?:.+_)?(?:amount|price|total|subtotal|fee|cost|salary|budget|balance|deposit|refund|charge|fare|rent|wage)(?:_(?:due|paid|usd|jpy|eur|gbp|yen|total|amount))*$/, (value) => /^\D{0,4}\d[\d,.]*\D{0,8}$/.test(value) && (value.match(/\d/g) ?? []).length >= 2]
+];
+
+/** The type for "customer.lastName", or undefined. / "customer.lastName" のような項目名から種類を決めます */
+function fieldType(path, value) {
+  const parts = path
+    .replace(/([a-z\d])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[- ]/g, '_')
+    .split('.')
+    .filter((part) => part && !/^\d+$/.test(part));
+  const last = parts.at(-1) ?? '';
+  const parent = parts.at(-2) ?? '';
+  if (last === 'name') {
+    const isPerson = path === 'Name' || new RegExp(`^(?:.+_)?${ROLE}s?$`).test(parent);
+    const isCompany = /^(?:company|organi[sz]ation|org|vendor|supplier|employer|bank|merchant)s?$/.test(parent);
+    if (isPerson && isNameText(value)) return 'PERSON';
+    return isCompany && isShortText(value) ? 'COMPANY' : undefined;
+  }
+  if (/(?:^|_)address$/.test(parent) && last !== 'country' && value.length <= 150) return 'ADDRESS';
+  return FIELD_RULES.find(([, name, accept]) => name.test(last) && accept(value))?.[0];
+}
+
+/** Values after a field name: `"lastName": "x"` in JSON, or `customer.name: x` on its own line. / 項目名の後の値 */
+function findFieldValues(text) {
+  const found = [];
+  const add = (path, [start, end]) => {
+    const value = text.slice(start, end);
+    const isEmpty = !/[\p{L}\p{N}]/u.test(value) || /^(?:true|false|null|none|n\/a)$/i.test(value);
+    const type = isEmpty || isGeneric(value) || isRoleOrPlace(value) ? undefined : fieldType(path, value);
+    if (type) found.push({ start, end, original: value, type });
+  };
+  for (const match of text.matchAll(/"([A-Za-z][\w.-]*)"[ \t]*:[ \t]*(?:"([^"\n]+)"|(-?\d[\d.]*))/gd)) {
+    add(match[1], match.indices[2] ?? match.indices[3]);
+  }
+  for (const match of text.matchAll(/^[ \t]*([A-Za-z][\w.-]*(?: (?:name|address|number))?):[ \t]+(\S(?:[^\n]*\S)?)[ \t]*$/gmd)) {
+    add(match[1], match.indices[2]);
+  }
+  return found;
 }
 
 /**
@@ -252,16 +473,61 @@ export function findContextNames(text) {
     'gu'
   );
   for (const match of folded.matchAll(honorific)) {
-    if (!notBeforeHonorific.test(match[1])) add(match, 1, 'PERSON');
+    // "経理担当 林様" -> "林" / 役職や部署の後にある名前だけを使う
+    const [first, second] = match[1].split(' ');
+    if (second && (isRoleOrPlace(first) || new RegExp(`(?:${JA_TITLES})$`, 'u').test(first))) {
+      const start = match.index + match[0].indexOf(match[1]) + first.length + 1;
+      found.push({ start, end: start + second.length, original: text.slice(start, start + second.length), type: 'PERSON' });
+    } else if (!notBeforeHonorific.test(match[1])) add(match, 1, 'PERSON');
   }
 
   // 佐々木部長。「営業部長」「代表取締役社長」などは除く
   const notBeforeTitle =
     /(?:部|課|室|局|店|所|係|班|代表|取締役|担当|執行|名誉|支店|工場|営業|総務|人事|経理|財務|技術|開発|企画|広報|製造|管理|事業|本部|当社|弊社|御社|貴社|副|元|前|新|次|各|全|現|同|大学|高校|小学校|中学校|顧問|小児科|内科|外科)$/u;
-  const titled = new RegExp(`(?<!${han})(${han}{2,4})(?:${JA_TITLES})`, 'gu');
+  const titled = new RegExp(`(?<!${han})(${han}{1,4})(?:${JA_TITLES})`, 'gu');
   for (const match of folded.matchAll(titled)) {
-    if (!notBeforeTitle.test(match[1])) add(match, 1, 'PERSON');
+    if (!notBeforeTitle.test(match[1]) && !/^[両他当某女男総主本支係課部局店町村市区県国会社]$/u.test(match[1])) add(match, 1, 'PERSON');
   }
+
+  // "森: お疲れ様です" (a one-character speaker) / 「森：」のような 1 文字の発言者
+  for (const match of folded.matchAll(new RegExp(`^[ \\t]*(${han})[ \\t]*:(?=[ \\t]*\\S)`, 'gmu'))) {
+    if (!/^[注例問答宛計題他名姓年月日時分性別続件金税備追]$/u.test(match[1])) add(match, 1, 'PERSON');
+  }
+
+  // "参加者: 関（担当）、田中" and "担当: 石井" / 参加者の一覧と、担当者名などの後の名前
+  const jaName = `(?:${han}{1,5}(?: ${han}{1,4})?|[ァ-ヶー]{2,12}(?:[ ・][ァ-ヶー]{2,12})?)`;
+  const personList =
+    /^[ \t・-]*(?:参加者|出席者|参加メンバー|出席メンバー|参加|出席|司会|議長|書記|担当者?名?|ご担当者?|氏名|お名前|名前|お客様名|宛名|代表者)[ \t]*:[ \t]*([^\n]+)$/gmd;
+  for (const match of folded.matchAll(personList)) {
+    const [from] = match.indices[1];
+    // Remove notes in parentheses without moving the positions / 位置を変えずに、かっこの中を消す
+    const line = match[1].replace(/\([^)]*\)/g, (note) => '\n'.repeat(note.length));
+    for (const item of line.matchAll(new RegExp(`(?:^|[、,;/])[ \\t]*(${jaName})(?=[ \\t]*(?:様|さん|氏)?[ \\t]*(?:[、,;/\\n]|$))`, 'gdu'))) {
+      const [start, end] = item.indices[1];
+      const original = text.slice(from + start, from + end);
+      const isNotName = /(?:部|課|室|係|員|者|名|全員|各位|同上|未定|なし|一同|本人)$/u.test(original) || isRoleOrPlace(original);
+      if (!isNotName) found.push({ start: from + start, end: from + end, original, type: 'PERSON' });
+    }
+  }
+
+  // Account holders such as カ)アペックス, and banks / 口座名義の会社名と、銀行など
+  for (const match of folded.matchAll(/(?:[カユド]\)|\([カユド]\))[ ]?([ァ-ヶー・]{2,20})/gu)) add(match, 1, 'COMPANY');
+  for (const match of folded.matchAll(/([ァ-ヶー・]{2,20})[ ]?\([カユド]\)/gu)) add(match, 1, 'COMPANY');
+  const bank = new RegExp(`(?<![${'\\p{Script=Han}'}々ァ-ヶーA-Za-z0-9])([${'\\p{Script=Han}'}々ァ-ヶーA-Za-z0-9]{2,12}(?:銀行|信用金庫|信用組合|証券))(?!員|口座|振込|業)`, 'gu');
+  for (const match of folded.matchAll(bank)) {
+    if (!/^(?:地方|都市|中央|ネット|取引|利用|指定|民間|市中|各|他|当|同)(?:の)?(?:銀行|信用金庫|信用組合|証券)$/u.test(match[1])) add(match, 1, 'COMPANY');
+  }
+
+  // Acronyms in Japanese text, such as "NKS回線". Nano often misses these, so only common terms stay visible.
+  // 日本語の文の英大文字の略称（「NKS回線」など）。Nano が見落としやすいため、一般的な用語だけを残す。
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(folded)) {
+    for (const match of folded.matchAll(/(?<![A-Za-z0-9_.@/&-]|[A-Za-z0-9] )([A-Z]{2,6})(?![A-Za-z0-9_.@/&-]| [A-Za-z0-9])/g)) {
+      const isLiteralId = text[match.index - 1] === '[' || ENTITY_TYPES.includes(match[1]);
+      if (!COMMON_ACRONYMS.has(match[1]) && !isGeneric(match[1]) && !isLiteralId) add(match, 1, 'COMPANY');
+    }
+  }
+
+  found.push(...findFieldValues(folded).map((item) => ({ ...item, original: text.slice(item.start, item.end) })));
 
   // 株式会社サンプル / サンプル有限会社 / 中央支店 / Sample Works Ltd.
   const legal = '(?:株式会社|有限会社|合同会社|合資会社|合名会社)';
@@ -289,9 +555,9 @@ function locateNameParts(text, fullName, normalizedText) {
   if (tokens.length > 1) {
     return tokens.flatMap((token) => {
       if (/^[A-Z][\p{L}'’-]+$/u.test(token)) {
-        // Only capitalized uses, so a name like Grace does not mask the word "grace"
-        // 大文字で始まるものだけを対象にし、Grace という名前で普通の単語 grace を伏せない
-        return locateAll(text, token, normalizedText).filter((r) => /^\p{Lu}/u.test(text.slice(r.start, r.end)));
+        // locateAll skips ordinary words, so a name like Grace does not mask the word "grace"
+        // locateAll が普通の単語を除くため、Grace という名前で普通の単語 grace を伏せない
+        return locateAll(text, token, normalizedText);
       }
       const isCjk = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー]{2,}$/u.test(token);
       return isCjk ? locateAll(text, token, normalizedText) : [];
@@ -328,6 +594,29 @@ const ANY_DATE = [
   String.raw`(?:明治|大正|昭和|平成|令和) ?(?:\d{1,2}|元)年 ?\d{1,2}月 ?\d{1,2}日`,
   String.raw`[MTSHR] ?\d{1,2}[-/.]\d{1,2}[-/.]\d{1,2}`
 ].join('|');
+
+// A Japanese address from the prefecture, city, ward, or county to the block number, and a building right
+// after it. A place name without a block number stays visible.
+// 日本語の住所。都道府県・市・区・郡の名前から番地までと、すぐ後の建物名。番地のない地名は伏せない
+const JA_ADDRESS = (() => {
+  const han = String.raw`\p{Script=Han}々ヶケ`;
+  const any = String.raw`${han}ァ-ヶーぁ-ん`;
+  const area = [
+    String.raw`(?:東京都|北海道|(?:京都|大阪)府|[${han}]{2,3}県) ?[${any}]{1,8}?[市区町村郡](?: ?[${han}]{1,4}区)?`,
+    String.raw`[${han}ァ-ヶー]{1,6}(?<!都)市(?![場販況])(?: ?[${han}]{1,4}区)?`,
+    String.raw`[${han}]{1,3}(?<![地学管校工])区`,
+    String.raw`[${han}]{1,4}郡 ?[${any}]{1,6}?[町村]`
+  ].join('|');
+  // The town name cannot start or end like an ordinary phrase ("市役所で", "区の", "市では")
+  // 町の名前は、「市役所で」「区の」「市では」のような普通の文の形では始まらず、終わらない
+  const town = String.raw`(?![のではがをにへとも]|役所|役場|[内外][のでには])[${any}]{0,14}?(?<![でにはをがへともや])`;
+  const hyphens = String.raw`\d{1,5}(?:[-の]\d{1,5}){1,3}`;
+  const lot = String.raw`\d{1,5}番(?:地(?:の?\d{1,4})?号?| ?\d{1,4}号?)`;
+  const chome = String.raw`(?:\d{1,2}|[一二三四五六七八九十]{1,3})丁目(?: ?(?:${lot}|\d{1,5}番|${hyphens}|\d{1,5}))?`;
+  const notTime = String.raw`(?![\d:-]| ?(?:時|分|月|日|年|歳|名|人|件|円|%))`;
+  const building = String.raw`(?: ?[${han}ァ-ヶーA-Za-z]{1,15}(?:ビル|タワー|マンション|ハイツ|コーポ)(?: ?\d{1,4}(?:階|F|号室|号)?)?)?`;
+  return new RegExp(String.raw`(?:${area}) ?${town} ?(?:${chome}|${lot}|${hyphens})${notTime}${building}`, 'gu');
+})();
 
 const countDigits = (value) => (value.match(/\d/g) || []).length;
 
@@ -393,6 +682,7 @@ const RULES = [
     regex: /\d[\d,]*(?:\.\d+)?(?:\s?[百千万億兆]+(?:\s?\d[\d,]*(?:\.\d+)?)?)*\s?(?:円|ドル|ユーロ|ポンド|(?:USD|EUR|GBP|JPY|dollars?|euros?|yen)(?![a-z]))/gi
   },
   { type: 'AMOUNT', regex: /[一二三四五六七八九十百千万億兆〇零壱弐参拾]+\s?円/g },
+  { type: 'ADDRESS', regex: JA_ADDRESS, noDates: true },
   { type: 'ADDRESS', regex: /〒\s?\d{3}[- ]?\d{4}(?!\d)|(?<![\d-])\d{3}-\d{4}(?![\d-])/g },
   { type: 'ADDRESS', regex: /(?<![A-Za-z])[A-Z]{2} \d{5}(?:-\d{4})?(?!\d)/g },
   // Digits written one by one, or a number that starts with 0 or + and continues on the next line
@@ -451,7 +741,8 @@ const DATE = /(?<![\d-])(?:19|20)\d{2}([-/.])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]
  * 形式ルールで値を探し、元の文面での範囲を返します。
  */
 export function findPatternSpans(text) {
-  const folded = foldWidth(text);
+  const { clean, toOriginal } = skipInvisible(text);
+  const folded = foldWidth(clean);
   const withoutDates = folded.replace(DATE, (m) => 'x'.repeat(m.length));
   const spans = [];
 
@@ -468,14 +759,16 @@ export function findPatternSpans(text) {
       spans.push({ start, end: start + value.length, type: rule.type, order });
     }
   });
-  return spans;
+  return spans.map(toOriginal);
 }
 
 /**
  * Join overlapping ranges so that no part of any range stays visible.
- * The longest part decides the type; ties go to the higher-priority rule.
+ * The longest part decides the type; ties go to the higher-priority rule. `parts` keeps every range
+ * and type that was joined, so a bank account inside a longer company name is still known as one.
  * 重なる範囲を 1 つにまとめ、一部だけ残らないようにします。
- * 種類は一番長いものに合わせ、同じ長さなら優先度の高いルールに合わせます。
+ * 種類は一番長いものに合わせ、同じ長さなら優先度の高いルールに合わせます。parts に元の範囲と種類を
+ * すべて残すので、長い会社名に含まれた口座番号も、口座番号だと分かります。
  */
 export function mergeSpans(spans) {
   const sorted = spans
@@ -487,18 +780,26 @@ export function mergeSpans(spans) {
     const last = merged[merged.length - 1];
     const length = span.end - span.start;
     const order = span.order ?? 99;
+    const parts = span.parts ?? [{ start: span.start, end: span.end, type: span.type }];
     if (last && span.start < last.end) {
       last.end = Math.max(last.end, span.end);
+      last.parts.push(...parts);
       if (length > last.bestLength || (length === last.bestLength && order < last.order)) {
         last.type = span.type;
         last.bestLength = length;
         last.order = order;
       }
     } else {
-      merged.push({ start: span.start, end: span.end, type: span.type, order, bestLength: length });
+      merged.push({ start: span.start, end: span.end, type: span.type, order, bestLength: length, parts: [...parts] });
     }
   }
-  return merged.map(({ start, end, type, order }) => ({ start, end, type, order }));
+  return merged.map(({ start, end, type, order, parts }) => ({
+    start,
+    end,
+    type,
+    order,
+    parts: [...new Map(parts.map((part) => [`${part.start}-${part.end}-${part.type}`, part])).values()]
+  }));
 }
 
 /**
@@ -507,13 +808,22 @@ export function mergeSpans(spans) {
  * 形式ルールと AI の結果を範囲にまとめます。
  * 位置が分からない AI の値は捨てずに、unresolved で返します。
  */
-export function createMaskPlan(text, aiEntities = []) {
+export function createMaskPlan(originalText, aiEntities = []) {
+  const { clean: text, toOriginal } = skipInvisible(originalText);
   const spans = findPatternSpans(text);
+  const patterns = [...spans];
   const normalizedText = normalizeWithMap(text);
   const notLocated = [];
   const seen = new Set();
 
   const addEverywhere = (original, type) => {
+    // "牧が" after punctuation uses the one-character name alone / 句読点などの後の「牧が」は、名前だけで使われている
+    if (type === 'PERSON' && /^\p{Script=Han}$/u.test(original)) {
+      const alone = new RegExp(`(?<![\\p{L}\\p{N}々])${original}(?:(?![\\p{L}\\p{N}々ー])|(?=[がはにをともへや]))`, 'gu');
+      for (const match of text.matchAll(alone)) {
+        spans.push({ start: match.index, end: match.index + original.length, type });
+      }
+    }
     const ranges = [...entityKey(original)].length < 2 ? [] : locateAll(text, original, normalizedText);
     for (const range of ranges) spans.push({ ...range, type });
 
@@ -534,7 +844,16 @@ export function createMaskPlan(text, aiEntities = []) {
         if (/^\p{Lu}/u.test(text.slice(range.start, range.end))) spans.push({ ...range, type });
       }
     }
-    return ranges.length > 0;
+    // "dhl" found only inside a URL does not show where the name "DHL" is, so other places still need a check
+    // URL の中でだけ見つかった短い小文字では、名前の場所が分かったとはいえないため、ほかの場所も確認する
+    return ranges.some(
+      ({ start, end }) =>
+        !(
+          /^[a-z]{1,4}$/.test(text.slice(start, end)) &&
+          /[A-Z]/.test(original) &&
+          patterns.some((pattern) => pattern.start <= start && end <= pattern.end)
+        )
+    );
   };
 
   for (const { start, end, original, type } of findContextNames(text)) {
@@ -544,7 +863,13 @@ export function createMaskPlan(text, aiEntities = []) {
 
   const items = aiEntities.flatMap((item) => {
     const isNumber = ['ID', 'BANK'].includes(String(item?.type ?? '').toUpperCase());
-    return isNumber ? idParts(String(item.original ?? '')).map((original) => ({ ...item, original })) : [item];
+    if (isNumber) return idParts(String(item.original ?? '')).map((original) => ({ ...item, original }));
+    if (String(item?.type ?? '').toUpperCase() !== 'PERSON') return [item];
+    // "岡本課長" -> "岡本", "北浜電機の担当者様" -> "北浜電機". One character is too short to search for.
+    // 役職などを除いて名前だけを伏せる。1 文字になるときは、元のまま使う
+    const value = String(item.original ?? '').trim();
+    const name = value.replace(/の(?:ご)?(?:担当者?|責任者)(?:様|さん)?$/u, '').replace(JA_TITLE_END, '');
+    return [{ ...item, original: /[\p{Script=Han}ァ-ヶ]/u.test(value) && [...name].length >= 2 ? name : value }];
   });
 
   for (const item of items) {
@@ -555,11 +880,16 @@ export function createMaskPlan(text, aiEntities = []) {
 
     const rawType = String(item?.type ?? '').toUpperCase();
     const type = ENTITY_TYPES.includes(rawType) ? rawType : 'ID';
+    if (['PERSON', 'COMPANY', 'ADDRESS'].includes(type) && (isRoleOrPlace(original) || isDateOrTime(original))) continue;
+    // Each capitalized word of the phrase is still labeled one by one / 文の中の大文字の言葉は、後で 1 つずつ判定する
+    if (['PERSON', 'COMPANY'].includes(type) && isPhrase(original)) continue;
     if (seen.has(`${type}:${key}`)) continue;
     seen.add(`${type}:${key}`);
 
-    // One character (such as the surname 林) would match unrelated words, so the user decides
-    // 1 文字（「林」など）は無関係な語にも当たるため、利用者が判断する
+    // One character (such as the surname 林) would match unrelated words. Mask it only where nothing
+    // else is attached to it. If it also appears anywhere else, the user decides.
+    // 1 文字（「林」など）は無関係な語にも当たるため、単独で使われている場所だけを伏せる。
+    // ほかの場所にもあれば、利用者が判断する
     if (!addEverywhere(original, type)) notLocated.push({ original, type, key });
   }
 
@@ -573,7 +903,6 @@ export function createMaskPlan(text, aiEntities = []) {
   // A value that appears only inside masked text (such as a brand inside a URL) needs no check
   // 伏せた部分の中にしかない値（URL の中のブランド名など）は、確認しなくてよい
   const merged = mergeSpans(spans.filter((span) => !isInsideLiteralId(span)));
-  const squash = (value) => entityKey(value).replace(/[^\p{L}\p{N}]/gu, '');
   const hiddenParts = merged.map((span) => squash(text.slice(span.start, span.end)));
   const visibleText = squash(
     merged.reduceRight((rest, span) => `${rest.slice(0, span.start)} ${rest.slice(span.end)}`, text)
@@ -596,7 +925,7 @@ export function createMaskPlan(text, aiEntities = []) {
   };
 
   return {
-    spans: merged,
+    spans: merged.map(toOriginal),
     unresolved: notLocated.filter(({ key }) => !isHidden(key)).map(({ original, type }) => ({ original, type }))
   };
 }
@@ -666,7 +995,7 @@ export function applyMask(text, spans) {
   // Skip numbers that already appear in the message, such as a literal "[PERSON_1]"
   // 文面にもともとある [PERSON_1] などの番号は使わない
   const reserved = new Set(
-    [...foldWidth(text).matchAll(/([a-z]+)[\s_-]*(\d{1,6})/gi)].map((m) => `${m[1].toUpperCase()}_${Number(m[2])}`)
+    [...foldWidth(removeInvisible(text)).matchAll(/([a-z]+)[\s_-]*(\d{1,6})/gi)].map((m) => `${m[1].toUpperCase()}_${Number(m[2])}`)
   );
 
   const counters = {};
@@ -787,8 +1116,9 @@ export function findNameCandidates(redactedText, vault) {
       .replace(new RegExp(` ${small}$`, 'u'), '')
       .split(' ')
       .filter((word) => !NOT_CANDIDATES.has(word.toLowerCase()));
+    if (isJobTitle(words.join(' '))) continue;
     for (const value of [words.join(' '), ...words]) {
-      if (value.length > 1 && !isGeneric(value)) found.add(value);
+      if (value.length > 1 && !isGeneric(value) && !isJobTitle(value)) found.add(value);
     }
   }
   return [...found];

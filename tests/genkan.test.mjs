@@ -14,6 +14,9 @@ const detector = (entities = [], extra = {}) => async (text) => ({
   latencyMs: 1,
   ...extra
 });
+// Zero-width space, joiner, and no-break space, soft hyphen, direction mark, variation selectors, and a control code
+// 見えない文字：ゼロ幅の文字、ソフトハイフン、文字の向きの指定、異体字セレクタ、制御文字
+const INVISIBLE = [0x200b, 0x200d, 0xfeff, 0xad, 0x202e, 0xfe0f, 0xe0100, 0x1].map((code) => String.fromCodePoint(code));
 const PEOPLE = [
   { original: 'Dana Fisk', type: 'PERSON' },
   { original: 'Northmere Ltd', type: 'COMPANY' }
@@ -218,4 +221,91 @@ test('keepMasked: contacts are not restored anywhere, even with the wrong type',
     restoreValue('[COMPANY_2]: [PHONE_1], [COMPANY_1]', vault, ['PHONE']),
     'Northmere: [PHONE_1], [COMPANY_1]'
   );
+});
+
+test('keepMasked: a blocked value inside a longer value, or with another type elsewhere, is not restored', async () => {
+  const restored = async (text, entities) => {
+    const draft = await draftOf(text, 'Check.', { entities, options: { keepMasked: ['BANK'] } });
+    return restoreValue(draft.vault.map((item) => item.placeholder).join(' '), draft.vault, ['BANK']);
+  };
+  const company = (original) => [{ original, type: 'COMPANY' }];
+  // The model's longer range decides the type / 種類は、モデルが答えた長い範囲に合わせて決まる
+  assert.equal(await restored('Send to Account: 449123 (Acme)', company('449123 (Acme)')), '[COMPANY_1]');
+  // Only the first place has the label that the rule needs / 規則に必要な言葉があるのは、最初の場所だけ
+  for (const second of ['449123 (Acme)', '449-123 (Acme)', '４４９１２３ (Acme)']) {
+    const result = await restored(`Account: 449123\nNote: ${second}`, company(second));
+    assert.doesNotMatch(result.normalize('NFKC').replace(/\D/g, ''), /449123/, second);
+    assert.match(result, /\[BANK_1\]/);
+  }
+  assert.equal(await restored('Note: 449123 today.\nAccount: 449123', [{ original: '449123', type: 'ID' }]), '[ID_1]');
+  // Other values are still restored / ほかの値は、これまでどおり戻す
+  assert.match(await restored('Account: 449123. Ask Northmere Ltd.', PEOPLE), /Northmere Ltd/);
+
+  const result = await runGenkan('Send to Account: 449123 (Acme)', 'Check.', { keepMasked: ['BANK'] }, {
+    detect: detector(company('449123 (Acme)')),
+    review: async () => true,
+    send: async () => 'Pay [COMPANY_1]'
+  });
+  assert.equal(result.output, 'Pay [COMPANY_1]');
+});
+
+test('keepMasked: changing the type by hand does not restore a blocked value', async () => {
+  const draft = await draftOf('Account: 449123 today', 'Check.', { entities: [], options: { keepMasked: ['BANK'] } });
+  const at = draft.payload.text.indexOf('449123');
+  draft.maskSelection(at, at + 6, 'COMPANY');
+  assert.equal(restoreValue('[COMPANY_1]', draft.vault, ['BANK']), '[COMPANY_1]');
+});
+
+test('a short form of a masked name in a field name blocks the request', async () => {
+  const entities = [{ original: 'Kenji Sato', type: 'PERSON' }, { original: 'Tavrin Foods', type: 'COMPANY' }];
+  const blocked = async (data) => hasPersonalKey(await draftOf(data, 'Summarize.', { entities }));
+  assert.equal(await blocked({ Kenji: 'pending', note: 'Hi Kenji Sato. Thanks Kenji.' }), true);
+  assert.equal(await blocked({ Tavrin: 'late', note: 'Tavrin Foods called. Tavrin will pay.' }), true);
+  assert.equal(await blocked({ status: 'pending', note: 'Hi Kenji Sato. Thanks Kenji.' }), false);
+  // A number inside a longer masked value / 伏せた長い値の中にある番号
+  const draft = await draftOf({ 449123: 'open', note: 'Account: 449123 (Acme)' }, 'Check.', {
+    entities: [{ original: '449123 (Acme)', type: 'COMPANY' }]
+  });
+  assert.equal(hasPersonalKey(draft), true);
+});
+
+test('the name of an empty field is checked too, and the data does not change', async () => {
+  const entities = [{ original: 'Tavrin', type: 'COMPANY' }, { original: 'Oduya', type: 'PERSON' }];
+  const data = { Tavrin: {}, list: [[], {}], person: { ' Oduya ': [] }, company: {}, note: 'ok {}' };
+  const draft = await draftOf(data, 'Summarize.', { entities });
+  assert.deepEqual(sentData(draft.prompt), data);
+  assert.deepEqual(draft.unresolved.map(({ original }) => original), ['Tavrin', ' Oduya ']);
+  assert.deepEqual(sentData((await draftOf({}, 'Summarize.')).prompt), {});
+  // Masking in the preview does not change an empty field / 確認画面で選んでも、空の項目は変わらない
+  const at = draft.payload.text.indexOf('Tavrin');
+  draft.maskSelection(at, at + 'Tavrin: {}'.length, 'ID');
+  assert.deepEqual(sentData(draft.prompt), data);
+});
+
+test('options.fields also finds field names that contain dots', async () => {
+  const forced = async (data, pattern) =>
+    sentData((await draftOf(data, 'Check.', { entities: [], options: { fields: { [pattern]: 'PERSON' } } })).prompt);
+  const M = '[PERSON_1]';
+  assert.deepEqual(await forced({ 'x.y': 'lumen' }, 'x.y'), { 'x.y': M });
+  assert.deepEqual(await forced({ x: { y: 'lumen' } }, 'x.y'), { x: { y: M } });
+  assert.deepEqual(await forced({ a: [{ 'x.y': { z: 'lumen' } }] }, 'a.*.x.y.z'), { a: [{ 'x.y': { z: M } }] });
+  assert.deepEqual(await forced({ a: { 'x.y': 'lumen' } }, 'a.*'), { a: { 'x.y': M } });
+  for (const pattern of ['x', 'y', 'x.y.z', '*.*.*']) {
+    assert.deepEqual(await forced({ 'x.y': 'lumen' }, pattern), { 'x.y': 'lumen' }, pattern);
+  }
+});
+
+test('invisible characters do not hide a field name or a blocked contact', async () => {
+  for (const hidden of INVISIBLE) {
+    for (const data of [{ [`user@ex${hidden}ample.com`]: 'x' }, { [`Da${hidden}na Fisk`]: 'x', note: 'Dana Fisk' }]) {
+      assert.equal(hasPersonalKey(await draftOf(data, 'Summarize.')), true);
+    }
+    const draft = await draftOf({ [`${hidden}Tavrin${hidden}`]: {} }, 'Check.', {
+      entities: [{ original: 'Tavrin', type: 'COMPANY' }]
+    });
+    assert.equal(draft.unresolved.length, 1);
+    const vault = [{ placeholder: '[COMPANY_1]', original: `020 79${hidden}46 0958`, type: 'COMPANY' }];
+    assert.equal(restoreValue('[COMPANY_1]', vault, ['PHONE']), '[COMPANY_1]');
+    assert.equal(checkReply(`Ask PER${hidden}SON_1`, { vault: [], output: 'text' }).ok, false);
+  }
 });

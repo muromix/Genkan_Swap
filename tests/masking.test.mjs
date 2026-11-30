@@ -139,8 +139,12 @@ test('a company is also masked without its legal form, using the same ID', () =>
 });
 
 test('parts of a full name are masked with the same ID', () => {
-  const en = mask('To: Maria Lopez. Ask Maria or Ms. Lopez. Good maria wine.', [{ original: 'Maria Lopez', type: 'PERSON' }]);
-  assert.equal(en.redactedText, 'To: [PERSON_1]. Ask [PERSON_1] or Ms. [PERSON_1]. Good maria wine.');
+  // Lower-case uses are masked too, unless the name is also an ordinary word
+  // 小文字で書かれた名前も伏せる。ただし、普通の単語でもある名前は除く
+  const en = mask('To: Maria Lopez. Ask maria or Ms. Lopez.', [{ original: 'Maria Lopez', type: 'PERSON' }]);
+  assert.equal(en.redactedText, 'To: [PERSON_1]. Ask [PERSON_1] or Ms. [PERSON_1].');
+  const word = mask('To: Grace Lopez. Ask Grace about the grace period.', [{ original: 'Grace Lopez', type: 'PERSON' }]);
+  assert.equal(word.redactedText, 'To: [PERSON_1]. Ask [PERSON_1] about the grace period.');
   const spaced = mask('田中 一郎 様。田中より', [{ original: '田中 一郎', type: 'PERSON' }]);
   assert.equal(spaced.redactedText, '[PERSON_1] 様。[PERSON_1]より');
   const joined = mask('田中一郎です。田中（担当）、田中町', [{ original: '田中一郎', type: 'PERSON' }]);
@@ -232,6 +236,126 @@ test('a name that is also an ordinary word masks only its capitalized uses', () 
   assert.equal(r.redactedText, '[PERSON_1] and [PERSON_2] met. To be frank, the olive oil was late.');
   // A name written only in lower case is still masked / 小文字だけで書かれた名前は、今までどおり伏せる
   assert.equal(mask('ask frank', [{ original: 'frank', type: 'PERSON' }]).redactedText, 'ask [PERSON_1]');
+});
+
+test('short names in lower case are masked, but ordinary words stay visible', () => {
+  const liam = mask('Liam Voss called. liam wants a refund. He is calm.', [{ original: 'Liam Voss', type: 'PERSON' }]);
+  assert.equal(liam.redactedText, '[PERSON_1] called. [PERSON_1] wants a refund. He is calm.');
+  const mark = mask('Mark Rose: done\nzoe: thanks mark, please mark it as read.\nmark: ok', [{ original: 'Mark Rose', type: 'PERSON' }]);
+  assert.equal(mark.redactedText, '[PERSON_1]: done\nzoe: thanks [PERSON_1], please mark it as read.\n[PERSON_1]: ok');
+});
+
+test('job titles, departments, and rooms are not names, but names next to them are masked', () => {
+  const text = 'Dana (Senior Finance Manager), VP of Sales, Tier 2 Hardware Specialist. From Kestrel Partner Ltd';
+  const r = mask(text, ['Dana', 'Senior Finance Manager', 'VP of Sales', 'Tier 2 Hardware Specialist'].map((original) => ({ original, type: 'PERSON' })));
+  assert.equal(r.redactedText, '[PERSON_1] (Senior Finance Manager), VP of Sales, Tier 2 Hardware Specialist. From [COMPANY_1]');
+  // These are names or companies, not titles / これらは役職ではない
+  for (const name of ['Data Systems', 'General Logistics', 'Page Manager', 'National Bank']) {
+    assert.equal(mask(`${name} called`, [{ original: name, type: 'COMPANY' }]).redactedText, '[COMPANY_1] called', name);
+  }
+  const ja = mask('営業部の岡本課長と、プロジェクトマネージャーが第2会議室へ。北浜電機の担当者様も。', [
+    { original: '営業部', type: 'COMPANY' },
+    { original: '岡本課長', type: 'PERSON' },
+    { original: 'プロジェクトマネージャー', type: 'PERSON' },
+    { original: '第2会議室', type: 'ADDRESS' },
+    { original: '北浜電機の担当者様', type: 'PERSON' }
+  ]);
+  assert.match(ja.redactedText, /^営業部の\[PERSON_1\]課長と、プロジェクトマネージャーが第2会議室へ。\[[A-Z]+_\d\]の担当者様も。$/);
+});
+
+test('dates, times, and phrases returned as names or addresses stay visible', () => {
+  for (const [text, value, type] of [
+    ['Release target: January 14, 2027.', 'January 14, 2027', 'ADDRESS'],
+    ['Due 2026-12-15 at noon', '2026-12-15', 'COMPANY'],
+    ['received_at: 2026-11-29T09:15:00Z', '2026-11-29T09:15:00Z', 'ADDRESS'],
+    ['締切は2026年12月24日（木）です', '2026年12月24日（木）', 'ADDRESS'],
+    ['14時半に集合', '14時半', 'PERSON'],
+    ['Turn off the router first', 'Turn off the router', 'COMPANY'],
+    ['How to reset your router', 'How to reset your router', 'PERSON']
+  ]) {
+    assert.equal(mask(text, [{ original: value, type }]).redactedText, text, text);
+  }
+  // Names with ordinary words are still masked / 普通の言葉が入った名前は、今までどおり伏せる
+  for (const name of ['Bank of the Valley', 'Doctors for Peace', 'Kestrel and Sons']) {
+    assert.equal(mask(`Call ${name} now`, [{ original: name, type: 'COMPANY' }]).redactedText, 'Call [COMPANY_1] now', name);
+  }
+  assert.equal(
+    mask('Date of birth: January 14, 1987', [{ original: 'January 14, 1987', type: 'ADDRESS' }]).redactedText,
+    'Date of birth: [DATE_1]'
+  );
+});
+
+test('a one-character name from the model is masked only where it stands alone', () => {
+  const r = mask('次は東、東京駅で東（担当）に会う', [{ original: '東', type: 'PERSON' }]);
+  assert.equal(r.redactedText, '次は東、東京駅で東（担当）に会う');
+  const alone = mask('staff.0: 辻\n・牧 / 見学', [{ original: '辻', type: 'PERSON' }, { original: '牧', type: 'PERSON' }]);
+  assert.equal(alone.redactedText, 'staff.0: [PERSON_1]\n・[PERSON_2] / 見学');
+  assert.deepEqual(alone.unresolved, []);
+  assert.deepEqual(r.unresolved.map((u) => u.original), ['東']);
+});
+
+test('a one-character name found by a rule is also masked before a particle, but not inside words', () => {
+  const r = mask('出席者：牧、営業部\n・見積もりは、牧が作る。牧場は別。', []);
+  assert.equal(r.redactedText, '出席者：[PERSON_1]、営業部\n・見積もりは、[PERSON_1]が作る。牧場は別。');
+});
+
+test('acronyms in Japanese text are masked unless they are common terms', () => {
+  for (const [text, expected] of [
+    ['ＮＫＳ回線への切り替え', '[COMPANY_1]回線への切り替え'],
+    ['本日、QZBと打ち合わせです', '本日、[COMPANY_1]と打ち合わせです'],
+    ['資料はPDFで、USB に入れてください', '資料はPDFで、USB に入れてください'],
+    ['[PERSON_1] と [COMPANY_2] はそのままです', '[PERSON_1] と [COMPANY_2] はそのままです'],
+    ['型番は AB-12 です', '型番は AB-12 です'],
+    // English text uses the labels from the model instead / 英語の文では、モデルの判定を使う
+    ['The QZB line is down', 'The QZB line is down']
+  ]) {
+    assert.equal(mask(text).redactedText, expected, text);
+  }
+  assert.equal(mask('guest.kana: イヌイ アキ').redactedText, 'guest.kana: [PERSON_1]');
+});
+
+test('a role before a Japanese name stays visible', () => {
+  assert.equal(mask('青葉テック 経理担当 林様').redactedText, '青葉テック 経理担当 [PERSON_1]様');
+  assert.equal(mask('製造部 課長 岸 様').redactedText, '製造部 課長 [PERSON_1] 様');
+  assert.equal(mask('田中 一郎 様').redactedText, '[PERSON_1] 様');
+});
+
+test('field names show which values to mask', () => {
+  for (const [text, value, type] of [
+    ['{"contact_last": "東"}', '東', 'PERSON'],
+    ['customer.lastName: 東', '東', 'PERSON'],
+    ["customer.name: Liam O'Connor", "Liam O'Connor", 'PERSON'],
+    ['attendees.0: Tove', 'Tove', 'PERSON'],
+    ['"company": "lumen & ash"', 'lumen & ash', 'COMPANY'],
+    ['vendor.name: lumen', 'lumen', 'COMPANY'],
+    ['shipping.address.city: Harrowgate', 'Harrowgate', 'ADDRESS'],
+    ['payment.amount_due: 649.5', '649.5', 'AMOUNT'],
+    ['{"total": 1280}', '1280', 'AMOUNT'],
+    ['bookingNumber: 7Q42', '7Q42', 'ID'],
+    ['Name: Anselm', 'Anselm', 'PERSON']
+  ]) {
+    assert.equal(mask(text).redactedText, text.replace(value, `[${type}_1]`), text);
+  }
+  for (const text of [
+    'product.name: Desk Frame', 'product: Desk Frame', 'status: open', 'owner: unassigned', 'total: 3',
+    'customer.name: null', 'manager: Support Team Lead', 'role: Finance Manager', 'company: none', 'note: call back soon'
+  ]) {
+    assert.equal(mask(text).redactedText, text, text);
+  }
+});
+
+test('Japanese: one-character names, people lists, account holders, and banks', () => {
+  for (const [text, expected] of [
+    ['森：お疲れ様です。\n注：本日まで', '[PERSON_1]：お疲れ様です。\n注：本日まで'],
+    ['参加者：関（プロジェクトマネージャー）、カルロス メンデス（設計）、営業部', '参加者：[PERSON_1]（プロジェクトマネージャー）、[PERSON_2]（設計）、営業部'],
+    ['担当：石井', '担当：[PERSON_1]'],
+    ['担当：営業部', '担当：営業部'],
+    ['林部長と副部長', '[PERSON_1]部長と副部長'],
+    ['名義 カ）ホシノ', '名義 カ）[COMPANY_1]'],
+    ['みどり野は、北央信用金庫です。地方銀行とネット銀行は別です。', 'みどり野は、[COMPANY_1]です。地方銀行とネット銀行は別です。']
+  ]) {
+    assert.equal(mask(text).redactedText, expected, text);
+  }
 });
 
 test('job titles and "none" answers are not names', () => {
@@ -439,4 +563,81 @@ test('values are restored in one pass, and unsafe contacts stay masked in steps'
     'Ask Literal [PHONE_1], then call [PHONE_1].'
   );
   assert.equal(join(restoreParts(text, vault, { restore: false })), text);
+});
+
+test('invisible characters do not hide values, and no part of a value stays visible', () => {
+  for (const code of [0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0xad, 0x202e, 0xfe0f, 0xe0100, 0x1]) {
+    const h = String.fromCodePoint(code);
+    const name = [{ original: 'Dana Fisk', type: 'PERSON' }];
+    const cases = [
+      [`mail user@ex${h}ample.com now`, 'mail [EMAIL_1] now'],
+      [`call 0${h}20 79${h}46 0958`, 'call [PHONE_1]'],
+      [`Ac${h}count: 44${h}9123`, `Ac${h}count: [BANK_1]`],
+      [`Da${h}na Fisk met Dana Fis${h}k${h}.`, '[PERSON_1] met [PERSON_1].', name],
+      [`会えて、佐${h}藤${h}様`, '会えて、[PERSON_1]様'],
+      // The label and the next value are separate / 隣の文字は伏せない
+      [`a${h}b Dana Fisk${h}${h} c${h}d`, `a${h}b [PERSON_1] c${h}d`, name]
+    ];
+    for (const [text, expected, entities] of cases) {
+      const r = mask(text, entities);
+      assert.equal(r.redactedText, expected, `${code.toString(16)}: ${expected}`);
+      assert.deepEqual(r.unresolved, []);
+    }
+    // An ID hidden in the message is not reused / 見えない文字が入った、元からある ID の番号は使わない
+    assert.equal(mask(`[PERSON_${h}1] is Dana Fisk`, name).redactedText, `[PERSON_${h}1] is [PERSON_2]`);
+    // A manual mask also covers the other places / 手作業で伏せたときも、ほかの場所を伏せる
+    const text = `zed and z${h}ed`;
+    assert.equal(applyMask(text, addManualSpan(text, [], 0, 3, 'PERSON')).redactedText, '[PERSON_1] and [PERSON_1]');
+  }
+  // Other kinds of spaces in a number / 番号の中の、ほかの種類の空白
+  assert.equal(mask(`call 020${String.fromCharCode(0x202f)}7946${String.fromCharCode(0x2009)}0958`).redactedText, 'call [PHONE_1]');
+});
+
+test('translated IDs are refused, and ordinary brackets with numbers are accepted', () => {
+  const sent = new Set(['[PERSON_1]', '[COMPANY_1]', '[PHONE_1]', '[BANK_1]', '[ADDRESS_12]']);
+  for (const text of ['[人物1]へ連絡', '【会社 2】', '［電話番号１］', '[口座-1]', '[住所一]']) {
+    assert.equal(hasOnlySentIds(text, sent), false, text);
+    // Types that were not sent cannot be a translated ID / 送っていない種類なら、ID が変わったものではない
+    assert.equal(hasOnlySentIds(text, new Set()), true, text);
+  }
+  // A heading, when no email address was sent / メールアドレスを送っていないときの見出し
+  assert.equal(hasOnlySentIds('【メール1】件名に注意', sent), true);
+  assert.equal(hasOnlySentIds('【メール1】件名に注意', new Set(['[EMAIL_1]'])), false);
+  for (const text of ['[1]', '[図1]', '【第1回】', '[注2]', '【会社一覧】', '【会社名】', '【金額】10件', '人物1名', '[2026年11月30日]', '【1】会社', '[手順 3]']) {
+    assert.equal(hasOnlySentIds(text, sent), true, text);
+  }
+});
+
+test('Japanese addresses are masked by a rule, even when the model copies them wrongly', () => {
+  for (const address of [
+    '仙台市青葉区国分町2丁目7番4号',
+    '宮城県仙台市青葉区国分町2-7-4',
+    '東京都世田谷区北沢１丁目２３番４号',
+    '渋谷区神南一丁目5-6',
+    '千代田区内神田3-2-1',
+    '横浜市西区みなとみらい2-3-5 青葉ビル8階',
+    '埼玉県さいたま市浦和区高砂3丁目15番1号',
+    '糟屋郡志免町志免中央1番地の2',
+    '大阪府 堺市 堺区 南瓦町 3-1',
+    '札幌市中央区北一条西2丁目'
+  ]) {
+    const r = mask(`お届け先は、${address}です。`);
+    assert.equal(r.redactedText, 'お届け先は、[ADDRESS_1]です。', address);
+  }
+  // 仙 was copied as another character. The address is masked, and the wrong copy still needs a check.
+  // 仙を別の字に写し間違えた場合。住所は伏せ、写し間違えた値は確認が必要なまま
+  const wrong = { original: '先台市青葉区国分町2丁目7番4号', type: 'ADDRESS' };
+  const r = mask('お届け先は、仙台市青葉区国分町2丁目7番4号です。', [wrong]);
+  assert.equal(r.redactedText, 'お届け先は、[ADDRESS_1]です。');
+  assert.deepEqual(r.unresolved, [wrong]);
+});
+
+test('Japanese place names without a block number, and times and dates, stay visible', () => {
+  for (const text of [
+    '福岡市で会議をします。', '札幌市営業時間10-18時', '渋谷区役所で10-12時に受付', '名古屋市では12-08に開催', '新宿区の窓口3番へ',
+    '第2地区担当1-2名', '都市計画3-1-2', '市場価格は10-20%上昇', '京都市内の3-4件', '3丁目の店舗', '大阪市 2026-11-30 開催', '1-2-3の順に進める',
+    '横浜市の店舗は10:00-18:00です'
+  ]) {
+    assert.ok(!mask(text).redactedText.includes('[ADDRESS_'), `${text} -> ${mask(text).redactedText}`);
+  }
 });

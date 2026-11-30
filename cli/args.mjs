@@ -25,7 +25,7 @@ Exit codes:
   4 blocked / 5 failed or stopped after Chrome received the job (the approved prompt may have been sent)
 `;
 
-const MAX_INPUT_BYTES = 1024 * 1024;
+export const MAX_INPUT_BYTES = 1024 * 1024;
 
 export class UsageError extends Error {}
 

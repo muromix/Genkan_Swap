@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, parseInput, UsageError } from './args.mjs';
 import { openReceiver } from './receiver.mjs';
 
@@ -122,4 +124,15 @@ test('input: JSON and text are told apart, and broken text is refused', () => {
   assert.throws(() => parseInput(Buffer.from([0x8d, 0xb2, 0x93, 0xa1]), {}), UsageError);
   assert.throws(() => parseInput(bytes(' \n'), {}), UsageError);
   assert.throws(() => parseInput(Buffer.alloc(1024 * 1024 + 1, 0x61), {}), UsageError);
+});
+
+test('input: reading stops once the data is too large, even if it never ends', { timeout: 20000 }, async () => {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./genkan.mjs', import.meta.url)), 'Summarize.', '--no-open']);
+  let message = '';
+  child.stderr.on('data', (chunk) => (message += chunk));
+  // The CLI closes its input, so later writes fail / CLI が入力を閉じるので、その後の書き込みは失敗する
+  child.stdin.on('error', () => {});
+  child.stdin.write(Buffer.alloc(3 * 1024 * 1024, 0x61));
+  const code = await new Promise((resolve) => child.once('close', resolve));
+  assert.deepEqual([code, message.trim()], [1, 'The data is larger than 1 MB.']);
 });
