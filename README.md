@@ -2,6 +2,8 @@
 
 **One reviewed entrance between your business system and cloud AI.** Built with **Firebase AI Logic** (`firebase/ai`) and **Firebase App Check** for `#BuildHybridAI 2026`.
 
+**Try the demo:** https://genkan-swap.web.app (desktop Chrome with Gemini Nano; use only the fictional demo records)
+
 *Genkan* (玄関) is the entrance of a Japanese home, where you take off your shoes before going inside. Here, personal data is swapped for IDs before a request goes out, and swapped back when the reply comes in.
 
 ```js
