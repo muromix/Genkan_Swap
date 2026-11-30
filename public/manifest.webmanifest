@@ -1,0 +1,9 @@
+{
+  "name": "Genkan Swap",
+  "short_name": "Genkan Swap",
+  "description": "One reviewed entrance between business systems and cloud AI, using Firebase AI Logic",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120"
+}

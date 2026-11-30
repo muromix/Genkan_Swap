@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="google" content="notranslate" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- The CLI looks for this mark. This page works only with the development server. -->
+    <meta name="genkan-cli" content="1" />
+    <title>Genkan Swap — Review for the command line</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚪</text></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">🚪</div>
+          <div>
+            <h1>Genkan Swap</h1>
+            <p class="tagline">Review for the command line / コマンドからの依頼の確認</p>
+          </div>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button id="lang-en" class="lang-btn active" type="button">EN</button>
+          <button id="lang-ja" class="lang-btn" type="button">日本語</button>
+        </div>
+      </header>
+      <section class="card">
+        <p id="cli-status" role="status"></p>
+        <button id="cli-start" class="btn-primary hidden" type="button"></button>
+      </section>
+    </div>
+    <script type="module" src="./page.js"></script>
+  </body>
+</html>

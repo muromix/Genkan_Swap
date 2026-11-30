@@ -1,0 +1,16 @@
+From: accounts-change@brightpath-vendor.example.net
+To: Kevin Park <k.park@oakridge-mfg.example.com>
+Subject: URGENT: New Wire Account for Invoice #INV-2026-7731
+
+Hi Kevin,
+Due to an unexpected banking audit, Brightpath Industrial Supply has changed its receiving bank effective immediately. Please wire the overdue balance of $23,750.00 for Invoice #INV-2026-7731 by 4:00 PM today to our new account:
+
+Bank: Metro Union Bank
+Account Number: 8821-4409-310
+Routing Number: 021000089
+
+Do not reply to our previous billing thread or call the old office line while the audit is underway. Confirm transfer via https://verify-wire.brightpath-vendor.example.net/INV-2026-7731.
+
+Regards,
+Martin Cole
+Interim Controller

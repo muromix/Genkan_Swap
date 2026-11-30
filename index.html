@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Browser translation would send the page text, including the local lookup table, to a server -->
+    <meta name="google" content="notranslate" />
+    <meta name="format-detection" content="telephone=no, email=no, address=no" />
+    <title>Genkan Swap — One Reviewed Entrance to Cloud AI</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚪</text></svg>" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">🚪</div>
+          <div>
+            <h1>Genkan Swap</h1>
+            <p class="tagline" data-t="tagline"></p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="status-pills">
+            <span id="pill-nano" class="pill pill-neutral"></span>
+            <span id="pill-appcheck" class="pill pill-neutral"></span>
+          </div>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button id="lang-en" class="lang-btn active" type="button">EN</button>
+            <button id="lang-ja" class="lang-btn" type="button">日本語</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="hero-strip">
+        <p data-t="heroLead"></p>
+        <div class="pipeline-diagram">
+          <span class="pipe-node pipe-local" data-t="flow1"></span>
+          <span class="pipe-arrow">→</span>
+          <span class="pipe-node pipe-airlock" data-t="flow2"></span>
+          <span class="pipe-arrow">→</span>
+          <span class="pipe-node pipe-cloud" data-t="flow3"></span>
+          <span class="pipe-arrow">→</span>
+          <span class="pipe-node pipe-local" data-t="flow4"></span>
+        </div>
+      </section>
+
+      <main class="main-grid">
+        <nav id="demo-tabs" class="samples-bar" data-t-label="demoTabsLabel"></nav>
+
+        <section class="work-grid">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 data-t="recordTitle"></h2>
+                <p id="record-desc" class="card-desc"></p>
+              </div>
+              <div id="record-items" class="samples-bar"></div>
+            </div>
+            <pre id="record-view" class="code-preview"></pre>
+          </div>
+
+          <div class="card">
+            <h2 data-t="requestTitle"></h2>
+            <p class="card-desc" data-t="requestDesc"></p>
+            <textarea id="request-input" rows="5" data-t-label="requestTitle"></textarea>
+            <h3 data-t="codeTitle"></h3>
+            <pre id="code-line" class="code-preview code-line"></pre>
+            <div class="actions-row">
+              <button id="run-btn" class="btn-primary" type="button"></button>
+              <button id="simulate-btn" class="btn-ghost hidden" type="button"></button>
+            </div>
+            <p id="status-line" class="status-line" role="status"></p>
+            <span id="sent-pill" class="pill pill-local"></span>
+          </div>
+        </section>
+
+        <section id="result-section" class="card hidden">
+          <div class="card-head">
+            <div>
+              <h2 data-t="resultTitle"></h2>
+              <p id="result-message" class="card-desc"></p>
+            </div>
+            <span id="result-status" class="pill"></span>
+          </div>
+          <div id="simulated-label" class="disclaimer-banner hidden">Simulated response</div>
+          <div id="result-columns" class="work-grid">
+            <div id="masked-column">
+              <h3 data-t="maskedOutputTitle"></h3>
+              <pre id="masked-output" class="code-preview"></pre>
+            </div>
+            <div id="restored-column">
+              <h3 data-t="outputTitle"></h3>
+              <pre id="restored-output" class="code-preview"></pre>
+            </div>
+          </div>
+          <p id="result-note" class="card-desc"></p>
+          <details id="sent-details" class="prompt-details">
+            <summary data-t="sentPromptTitle"></summary>
+            <pre id="sent-prompt" class="code-preview"></pre>
+          </details>
+          <div id="resources-box" class="hidden">
+            <h3 data-t="resourcesTitle"></h3>
+            <p class="card-desc" data-t="resourcesDesc"></p>
+            <div id="resources-list" class="resources-list"></div>
+          </div>
+        </section>
+
+        <p class="disclaimer-banner" data-t="limits"></p>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

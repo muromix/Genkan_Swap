@@ -1,0 +1,40 @@
+{
+  "inquiry": {
+    "data": {
+      "ticket_id": "SUP-2026-4108",
+      "received_at": "2026-11-29T09:15:00Z",
+      "product": "WorkDesk Standing Frame S3",
+      "category": "damaged_delivery",
+      "customer": {
+        "name": "Daniel Brooks",
+        "company": "Riverbend Architecture Studio",
+        "email": "d.brooks@riverbend.example.com",
+        "phone": "+1-555-0142",
+        "shipping_address": "815 Pinecrest Road, Suite 210, Denver, CO 80202"
+      },
+      "order_number": "ORD-90472",
+      "amount_paid": "$649.00",
+      "receipt_url": "https://orders.workdesk.example.com/ORD-90472",
+      "message": "The motorized leg arrived with a bent bracket. We need a replacement unit delivered before our office move on December 8, 2026."
+    },
+    "request": "Draft a polite, concise customer reply signed by Claire Bennett (Customer Support Lead) apologizing for the damaged bracket, confirming a free replacement shipment by December 4, 2026, and asking the customer to confirm their shipping address."
+  },
+  "meeting_notes": {
+    "data": "Weekly Operations Sync — November 27, 2026\nAttendees: Rachel Kim (Product Manager), Omar Haddad (Infrastructure Lead), Tessa Lind (Finance Partner)\n\nNotes:\n- Rachel Kim reviewed the Q1 onboarding roadmap and confirmed the self-serve billing release target is January 14, 2027.\n- Omar Haddad flagged that the staging database migration with Ridgeway Cloud Services (Contract #RCS-3319) requires a 2-hour maintenance window on December 11, 2026. Contact on their side is Victor Alvarez (v.alvarez@ridgeway.example.com, +1-555-0178).\n- Tessa Lind will review the $12,400.00 annual support renewal quote and send approval notes by December 3, 2026.\n- Action: Omar Haddad to publish the migration checklist to the engineering portal by Tuesday; Rachel Kim to notify enterprise customers one week prior.",
+    "request": "Extract the confirmed decisions, deadlines, and action items with assigned owners in a short bulleted summary for Sarah Patel (VP of Operations)."
+  },
+  "invoice_emails": [
+    {
+      "data": "From: accounts-change@brightpath-vendor.example.net\nTo: Kevin Park <k.park@oakridge-mfg.example.com>\nSubject: URGENT: New Wire Account for Invoice #INV-2026-7731\n\nHi Kevin,\nDue to an unexpected banking audit, Brightpath Industrial Supply has changed its receiving bank effective immediately. Please wire the overdue balance of $23,750.00 for Invoice #INV-2026-7731 by 4:00 PM today to our new account:\n\nBank: Metro Union Bank\nAccount Number: 8821-4409-310\nRouting Number: 021000089\n\nDo not reply to our previous billing thread or call the old office line while the audit is underway. Confirm transfer via https://verify-wire.brightpath-vendor.example.net/INV-2026-7731.\n\nRegards,\nMartin Cole\nInterim Controller",
+      "request": "Identify suspicious cues in this invoice email and list concrete verification steps before paying. Do not declare the email safe."
+    },
+    {
+      "data": "From: notices@express-freight-clearance.example.org\nTo: Laura Gomez <l.gomez@oakridge-mfg.example.com>\nSubject: Final Notice: Commercial Parcel #FRT-559102 Held — Immediate Fee Required\n\nDear Laura Gomez,\nYour commercial shipment to Oakridge Manufacturing, 1240 Industrial Parkway, Columbus, OH 43215 has been placed on customs hold. An unpaid clearance fee of $195.00 must be settled within 6 hours or the cargo will be returned.\n\nSubmit payment immediately using a corporate card at https://pay-clearance.example.org/FRT-559102 or call our urgent desk at +1-555-0199.\n\nExpress Freight Clearance Desk",
+      "request": "Identify suspicious cues in this invoice email and list concrete verification steps before paying. Do not declare the email safe."
+    },
+    {
+      "data": "From: billing@northstar-office.example.com\nTo: Accounts Payable <ap@oakridge-mfg.example.com>\nSubject: Monthly Invoice #NS-2026-1140 — November Office Supplies\n\nHello Oakridge Manufacturing Accounts Payable,\nAttached is your regular monthly invoice #NS-2026-1140 for November office supplies totaling $418.50. Payment terms remain Net 30 (due December 30, 2026) using our existing ACH details on file—no banking information has changed.\n\nIf you need a copy of the packing slip, please log in to your usual customer portal at https://billing.northstar-office.example.com or contact your account rep, Nina Patel, at n.patel@northstar-office.example.com (+1-555-0114).\n\nThank you,\nNorthstar Office Supply Billing",
+      "request": "Identify suspicious cues in this invoice email and list concrete verification steps before paying. Do not declare the email safe."
+    }
+  ]
+}
